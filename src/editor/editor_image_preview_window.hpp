@@ -17,11 +17,11 @@ namespace vision::editor {
         private:
             void draw_task1_tab_bar([[maybe_unused]] vision::graphics::gui& gui);
             void draw_image([[maybe_unused]] vision::graphics::gui& gui, std::int32_t id);
+            void draw_images([[maybe_unused]] vision::graphics::gui& gui);
             void generate_rgb_textures();
             void generate_hsv_texture();
             
             io::image_info m_imageDesc;
-            std::vector<graphics::texture> m_textureHandles;
-            std::vector<std::int32_t> m_rgbTextureIds;
+            std::vector<graphics::texture> m_textureHandlesPool;
     };
 }

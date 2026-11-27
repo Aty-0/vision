@@ -1,27 +1,90 @@
 #pragma once 
 #include <editor/editor.hpp>
 #include <graphics/texture.hpp>
+#include <functional>
 
 #include <cstdint>
 #include <vector>
+#include <array>
+#include <span>
+#include <queue>
 
 #include <io/image_loader.hpp>
 
+#include <thread>
+#include <condition_variable>
+#include <mutex>
+
 namespace vision::editor {
     struct editor_image_preview_window : public editor_window {
+        enum class tab_type {
+            RGB = 0,
+            HSV,
+
+            COUNT,
+        };
+
         editor_image_preview_window();
-        virtual void on_render(vision::graphics::gui& gui);
+        virtual void on_render(graphics::gui& gui);
 
         void set_image_data(io::image_info&& desc);
         
         private:
-            void draw_task1_tab_bar([[maybe_unused]] vision::graphics::gui& gui);
-            void draw_image([[maybe_unused]] vision::graphics::gui& gui, std::int32_t id);
-            void draw_images([[maybe_unused]] vision::graphics::gui& gui);
-            void generate_rgb_textures();
-            void generate_hsv_texture();
+            void clear();
+
+            void wait_for_tasks(std::stop_token stopToken);
+
+            void update_texture_queue();
+
+            void draw_task1_tab_bar([[maybe_unused]] graphics::gui& gui);
             
+            void draw_images([[maybe_unused]] graphics::gui& gui, std::span<graphics::texture> pool);
+            void generate_rgb_textures(tab_type tab);
+            void generate_hsv_texture(tab_type tab, glm::vec3 hsv);
+            
+            template <typename T, typename... Args>
+            void draw_tab_content([[maybe_unused]] graphics::gui& gui, tab_type tab, T&& func, Args&&... args);
+
+            tab_type m_currentTab;
             io::image_info m_imageDesc;
-            std::vector<graphics::texture> m_textureHandlesPool;
+            
+            static constexpr auto TAB_COUNT = static_cast<std::size_t>(tab_type::COUNT);
+
+            struct pending_texture_desc {
+                graphics::texture::desc desc;
+                std::vector<std::uint8_t> data;    
+                tab_type tab;
+            };
+
+            std::queue<pending_texture_desc> m_textureQueue;
+            std::array<std::vector<graphics::texture>, TAB_COUNT> m_tabTexturesPool;
+            // meh kinda stupid, but works
+            std::array<bool, TAB_COUNT> m_isGenerating;
+
+            std::mutex m_taskMutex;
+            std::condition_variable_any m_taskCV;            
+            std::queue<std::function<void()>> m_tasks;
+    
+            std::jthread m_taskThread;
+            
     };
+
+    template <typename Func, typename... Args>
+    void editor_image_preview_window::draw_tab_content([[maybe_unused]] graphics::gui& gui, tab_type tab, Func&& func, Args&&... args) {
+        const auto index = static_cast<std::size_t>(tab);
+        auto& pool = m_tabTexturesPool[index];
+        // run generator functions
+        if (pool.empty() && !m_imageDesc.data.empty() && !m_isGenerating[index]) {        
+            m_isGenerating[index] = true;
+            // push generator function to task pool
+            std::lock_guard lock { m_taskMutex }; 
+            m_tasks.push([this, tab, func = std::forward<Func>(func), ...args = std::forward<Args>(args)]() mutable {
+                std::invoke(std::move(func), this, tab, std::move(args)...);
+            });
+
+            m_taskCV.notify_one();
+        }
+        
+        draw_images(gui, pool);
+    }
 }

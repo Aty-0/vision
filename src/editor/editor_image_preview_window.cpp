@@ -6,17 +6,59 @@
 namespace vision::editor {
     editor_image_preview_window::editor_image_preview_window() {    
         set_name("Preview##EditorImagePreviewWindow");
+    
+        m_taskThread = std::jthread(&editor_image_preview_window::wait_for_tasks, this);
     }
     
-    void editor_image_preview_window::set_image_data(io::image_info&& desc) {
-        m_imageDesc = std::move(desc);
-        m_textureHandlesPool.clear();
+    void editor_image_preview_window::clear() {
+        for (auto& pool : m_tabTexturesPool) {
+            pool.clear();
+        }
+
+        for (auto& gen : m_isGenerating) {
+            gen = false;
+        }
+
+        while(!m_textureQueue.empty()) {
+            m_textureQueue.pop();
+        }
+
+        std::lock_guard lock { m_taskMutex };
+        while(!m_tasks.empty()) {
+            m_tasks.pop();
+        }
+        m_taskCV.notify_one();
     }
 
-    void editor_image_preview_window::draw_image([[maybe_unused]] vision::graphics::gui& gui, std::int32_t id) {
-        ImGui::Image(static_cast<ImTextureID>(id),
-        ImVec2 { static_cast<float>(m_imageDesc.width), static_cast<float>(m_imageDesc.height) },
-        ImVec2 { 0.0f, 1.0f }, ImVec2 { 1.0f, 0.0f });            
+    void editor_image_preview_window::wait_for_tasks(std::stop_token stopToken) {
+        while (!stopToken.stop_requested()) {
+            std::function<void()> current;
+            {
+                std::unique_lock lock { m_taskMutex };
+                m_taskCV.wait(lock, stopToken, [this]() { return !m_tasks.empty(); });
+
+                if (stopToken.stop_requested() && m_tasks.empty()) {
+                    return;
+                }
+
+                if (!m_tasks.empty()) {
+                    current = std::move(m_tasks.front());
+                    m_tasks.pop();
+                }
+            }
+
+            if (current) {
+                current();
+            }
+
+        }        
+    }
+
+    void editor_image_preview_window::set_image_data(io::image_info&& desc) {
+        m_imageDesc = std::move(desc);
+        for (auto& pool : m_tabTexturesPool) {
+            pool.clear();
+        }
     }
 
     static constexpr std::uint32_t get_gl_channel(std::uint32_t channel) {
@@ -40,8 +82,8 @@ namespace vision::editor {
         hsv.b = glm::clamp(hsv.b, 0.0f, 1.0f);
 
         auto c = hsv.b * hsv.g;
-        // unwrap hue
-        auto x = c * (1 - glm::abs((hsv.r / 60) - 1));
+        // unwrap hue        
+        auto x = c * (1.0f - glm::abs(glm::mod(hsv.r / 60.0f, 2.0f) - 1.0f));
         auto m = hsv.b - c;
 
         auto cleanRgb = glm::vec3 { 0 };
@@ -91,7 +133,9 @@ namespace vision::editor {
             hsvColor.r = ((normalizedColor.r - normalizedColor.g) / colorDelta) + 4;
         }
         hsvColor.r = 60.0f * hsvColor.r;
-        if (hsvColor.r < 0) {
+
+        hsvColor.r = glm::mod(hsvColor.r, 360.0f);
+        if (hsvColor.r < 0.0f) {
             hsvColor.r += 360.0f;
         }
         if (hsvColor.r >= 360.0f) {
@@ -112,7 +156,7 @@ namespace vision::editor {
         return hsvColor;
     }
 
-    void editor_image_preview_window::generate_hsv_texture() {
+    void editor_image_preview_window::generate_hsv_texture(tab_type tab, glm::vec3 addHsv) {
         // we are skipping alpha, because we don't need it because it's exercise restrictions ;d
         static constexpr auto CHANNEL_COUNT = 3;
         const auto size = static_cast<std::size_t>(m_imageDesc.width) * m_imageDesc.height;        
@@ -125,29 +169,25 @@ namespace vision::editor {
                 m_imageDesc.data[i * CHANNEL_COUNT + 2] 
             };
 
-            auto hsv = convert_rgb_to_hsv({ initialRgb.r, initialRgb.g, initialRgb.b });
-            
-            auto convertedRgb = convert_hsv_to_rgb({ hsv.r, hsv.g + 0.5f, hsv.b });            
-            data[i * CHANNEL_COUNT + 0] = static_cast<std::uint8_t>(std::round(convertedRgb.r * 255.0f));
-            data[i * CHANNEL_COUNT + 1] = static_cast<std::uint8_t>(std::round(convertedRgb.g * 255.0f));
-            data[i * CHANNEL_COUNT + 2] = static_cast<std::uint8_t>(std::round(convertedRgb.b * 255.0f));
+            auto hsv = convert_rgb_to_hsv({ initialRgb.r, initialRgb.g, initialRgb.b });            
+            auto convertedRgb = glm::clamp(convert_hsv_to_rgb({ hsv.r + addHsv.r, hsv.g + addHsv.g, hsv.b + addHsv.b }), 0.0f, 1.0f);            
+            data[i * CHANNEL_COUNT + 0] = static_cast<std::uint8_t>(glm::round(convertedRgb.r * 255.0f));
+            data[i * CHANNEL_COUNT + 1] = static_cast<std::uint8_t>(glm::round(convertedRgb.g * 255.0f));
+            data[i * CHANNEL_COUNT + 2] = static_cast<std::uint8_t>(glm::round(convertedRgb.b * 255.0f));
         }            
         
-        auto texture = vision::graphics::texture { };
-        texture.create({
+        m_textureQueue.push({{
             static_cast<std::uint32_t>(m_imageDesc.width),
             static_cast<std::uint32_t>(m_imageDesc.height),
             GL_TEXTURE_2D,
             GL_RGB,
             GL_RGB16,
             GL_UNSIGNED_BYTE,
-            reinterpret_cast<void*>(data.data())
-        });
-            
-        m_textureHandlesPool.push_back(std::move(texture));
+            nullptr
+        }, std::move(data), tab});            
     }
 
-    void editor_image_preview_window::generate_rgb_textures() {
+    void editor_image_preview_window::generate_rgb_textures(tab_type tab) {
         const auto size = static_cast<std::size_t>(m_imageDesc.width) * m_imageDesc.height;        
         // we are skipping alpha, because we don't need it because it's exercise restrictions ;d
         static constexpr auto CHANNEL_COUNT = 3;
@@ -158,65 +198,87 @@ namespace vision::editor {
                 channelData[i] = m_imageDesc.data[i * CHANNEL_COUNT + channel];
             }
             
-            auto texture = vision::graphics::texture { };
-            texture.create({
+            m_textureQueue.push({{
                 static_cast<std::uint32_t>(m_imageDesc.width),
                 static_cast<std::uint32_t>(m_imageDesc.height),
                 GL_TEXTURE_2D,
                 get_gl_channel(channel),
                 GL_RGB16,
                 GL_UNSIGNED_BYTE,
-                reinterpret_cast<void*>(channelData.data())
-            });
-            
-            m_textureHandlesPool.push_back(std::move(texture));
+                nullptr
+            }, std::move(channelData), tab});
         }
     }
 
-    void editor_image_preview_window::draw_images([[maybe_unused]] vision::graphics::gui& gui) {
+    void editor_image_preview_window::update_texture_queue() {
+        auto finalQueue = std::queue<pending_texture_desc>{ };
+        {
+            std::lock_guard lock { m_taskMutex };
+            std::swap(finalQueue, m_textureQueue);
+        }
+        
+
+        while (!finalQueue.empty()) {
+            auto pending = std::move(finalQueue.front());
+            finalQueue.pop();
+
+            auto texture = vision::graphics::texture { };
+            pending.desc.data = reinterpret_cast<std::uint8_t*>(pending.data.data());            
+            texture.create(pending.desc);
+
+            const auto index = static_cast<std::size_t>(pending.tab);
+            m_tabTexturesPool[index].push_back(std::move(texture));
+        }
+    }
+
+    void editor_image_preview_window::draw_images([[maybe_unused]] vision::graphics::gui& gui, std::span<vision::graphics::texture> pool) {
         if (ImGui::BeginChild("#EditorImagePreviewChild")) {
-            for (const auto& handle : m_textureHandlesPool) {
-                draw_image(gui, handle.id());
+            if (pool.empty() || !m_textureQueue.empty()) {
+                ImGui::Text("Generating...");
+            } else {
+                for (const auto& handle : pool) {
+                    const auto windowSize = ImGui::GetWindowSize();
+                    const auto ratio = windowSize.x / windowSize.y;
+
+                    ImGui::Image(static_cast<ImTextureID>(handle.id()),
+                        ImVec2 { static_cast<float>(m_imageDesc.width / ratio), static_cast<float>(m_imageDesc.height / ratio) },
+                        ImVec2 { 0.0f, 1.0f }, ImVec2 { 1.0f, 0.0f });  
+                }
             }
+
             ImGui::EndChild();
         }
     }
 
     void editor_image_preview_window::draw_task1_tab_bar([[maybe_unused]] vision::graphics::gui& gui) {
-        static auto generate_and_draw = [this]([[maybe_unused]] vision::graphics::gui& gui, core::function<void()> func, bool regenerate) {
-            if (regenerate) {
-                m_textureHandlesPool.clear();
-                func();
-            } else {
-                if (!m_textureHandlesPool.empty()) {
-                    draw_images(gui);
-                }
-            }
-        };
-
-        // TODO: need to find a better way to regenerate 
-        static std::int32_t lastTabIndex = -1;
         if (ImGui::BeginTabBar("#EditorPreviewWindowTabBarTask1")) {
             if (ImGui::BeginTabItem("RGB")) {
-                generate_and_draw(gui, std::bind(&editor_image_preview_window::generate_rgb_textures, this), lastTabIndex != 0);
+                draw_tab_content(gui, tab_type::RGB, &editor_image_preview_window::generate_rgb_textures);
                 ImGui::EndTabItem();
-                lastTabIndex = 0;           
             }
             if (ImGui::BeginTabItem("HSV")) {
-                generate_and_draw(gui, std::bind(&editor_image_preview_window::generate_hsv_texture, this), lastTabIndex != 1);                
+                static auto hsv = glm::vec3 { 0.0f, 0.0f, 0.0f };
+
+                ImGui::SliderFloat("Hue", &hsv.r, 0.0f, 359.0f);
+                ImGui::SliderFloat("Saturation", &hsv.g, 0.0f, 1.0f);
+                ImGui::SliderFloat("Value", &hsv.b, 0.0f, 1.0f);
+
+                draw_tab_content(gui, tab_type::HSV, &editor_image_preview_window::generate_hsv_texture, hsv);
                 ImGui::EndTabItem();
-                lastTabIndex = 1;           
             }
             
             if (ImGui::BeginTabItem("Image Resizing")) {
-                ImGui::EndTabItem();
-                lastTabIndex = 2;           
+                ImGui::EndTabItem();          
             }
             ImGui::EndTabBar();
         }
     }
 
-    void editor_image_preview_window::on_render([[maybe_unused]] vision::graphics::gui& gui) {
+    void editor_image_preview_window::on_render([[maybe_unused]] vision::graphics::gui& gui) {        
+        if (ImGui::Button("Clear")) {
+            clear();
+        }
+
         if (ImGui::BeginTabBar("Tasks #EditorPreviewWindowTabBarTasks")) {
             if (ImGui::BeginTabItem("Task1")) {
                 draw_task1_tab_bar(gui);
@@ -226,5 +288,7 @@ namespace vision::editor {
             ImGui::EndTabBar();
         }
 
+        // waiting for new texture 
+        update_texture_queue();
     }       
 } 

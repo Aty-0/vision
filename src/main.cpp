@@ -23,24 +23,7 @@ inline constexpr std::string_view get_load_status_str(vision::io::bmp::load_stat
 
 static constexpr std::string_view DEFAULT_APP_NAME = "vision";
 
-int main(int, char**) {    
-    auto& window = vision::core::window::instance();
-    window.create(DEFAULT_APP_NAME);
-        
-    auto& renderer = vision::graphics::renderer::instance();
-    renderer.init();
-    
-    auto on_destroy = [&]() {
-        window.destroy();
-        vision::core::log.save("cat.log");
-    };
-
-    auto& gui = vision::graphics::gui::instance();
-    gui.init();
-    
-    auto& editor = vision::editor::editor::instance();
-    auto menuBar = vision::editor::editor_menu_bar { };
-
+static void add_image_to_preview_window(vision::editor::editor& editor) {
     auto image = vision::io::bmp { };
     auto status = image.load("1.bmp");
     auto& imageDipHeader = image.get_dip_header();
@@ -48,6 +31,28 @@ int main(int, char**) {
 
     auto previewWindow = editor.get<vision::editor::editor_image_preview_window>();
     previewWindow->set_image_data({ image.get_data(), imageDipHeader.width, imageDipHeader.height });
+}
+
+int main(int, char**) {    
+    auto& window = vision::core::window::instance();
+    window.create(DEFAULT_APP_NAME);
+        
+    auto& renderer = vision::graphics::renderer::instance();
+    renderer.init();
+
+    auto& gui = vision::graphics::gui::instance();
+    gui.init();
+    
+    auto& editor = vision::editor::editor::instance();
+    add_image_to_preview_window(editor);
+
+    auto menuBar = vision::editor::editor_menu_bar { };
+
+    auto on_destroy = [&]() {
+        window.destroy();
+        gui.destroy();
+        vision::core::log.save("cat.log");
+    };
 
     auto on_loop = [&]() {
         renderer.clear();

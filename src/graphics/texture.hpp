@@ -11,7 +11,6 @@ namespace vision::graphics {
             GLenum format;
             GLenum internalFormat;
             GLenum type;
-            bool generateMipmap;
             void* data;
         };
         
@@ -36,6 +35,7 @@ namespace vision::graphics {
         const auto target = static_cast<GLenum>(desc.target);
         glBindTexture(target, m_id);
         
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glTexImage2D(target, 0, static_cast<GLenum>(desc.internalFormat), 
             desc.width, desc.height, 0, static_cast<GLenum>(desc.format), 
             static_cast<GLenum>(desc.type), desc.data);
@@ -43,14 +43,8 @@ namespace vision::graphics {
         glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 
-        if (desc.generateMipmap) {
-            glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-            glGenerateMipmap(target);
-        } else {
-            glTexParameteri(target, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        }
-        
         glBindTexture(target, 0);
         m_desc = desc;
     }

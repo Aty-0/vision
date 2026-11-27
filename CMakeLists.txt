@@ -77,5 +77,17 @@ target_link_libraries(imgui PUBLIC
     glfw
 )
 
+
+FetchContent_Declare(
+	stb
+	GIT_REPOSITORY https://github.com/nothings/stb
+	GIT_TAG master
+)
+
+FetchContent_MakeAvailable(stb)
+
+add_library(stb INTERFACE ${stb_SOURCE_DIR})
+target_include_directories(stb INTERFACE ${stb_SOURCE_DIR})
+
 set(VISION_SOURCES_DIR "${PROJECT_SOURCE_DIR}/src")
 add_subdirectory(src)

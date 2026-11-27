@@ -7,7 +7,7 @@ namespace vision::editor {
         set_name("Preview##EditorImagePreviewWindow");
     }
     
-    void editor_image_preview_window::set_image_data(image_preview_desc&& desc) {
+    void editor_image_preview_window::set_image_data(io::image_info&& desc) {
         m_imageDesc = std::move(desc);
         m_textureHandles.clear();
         m_rgbTextureIds.clear();
@@ -15,7 +15,7 @@ namespace vision::editor {
 
     void editor_image_preview_window::draw_image([[maybe_unused]] vision::graphics::gui& gui, std::int32_t id) {
         ImGui::Image(static_cast<ImTextureID>(id),
-        ImVec2 { static_cast<float>(m_imageDesc.w), static_cast<float>(m_imageDesc.h) },
+        ImVec2 { static_cast<float>(m_imageDesc.width), static_cast<float>(m_imageDesc.height) },
         ImVec2 { 0.0f, 1.0f }, ImVec2 { 1.0f, 0.0f });            
     }
 
@@ -31,25 +31,32 @@ namespace vision::editor {
                 VISION_ASSERT(false, "unknown format");
                 return 0;
         }
-    } 
+    }
+
+    void editor_image_preview_window::generate_hsv_texture() {
+        // TODO:
+    }
+
     void editor_image_preview_window::generate_rgb_textures() {
-        const auto size = static_cast<std::size_t>(m_imageDesc.w) * m_imageDesc.h;
+        const auto size = static_cast<std::size_t>(m_imageDesc.width) * m_imageDesc.height;
         
-        for (std::uint32_t channel = 0; channel < 3; ++channel) {
+        // we are skipping alpha, because we don't need it because it's exercise restrictions ;d
+        static constexpr auto CHANNEL_COUNT = 3;
+
+        for (std::uint32_t channel = 0; channel < CHANNEL_COUNT; ++channel) {
             std::vector<std::uint8_t> channelData(size);
             for (std::size_t i = 0; i < size; ++i) {
-                channelData[i] = m_imageDesc.data[i * 3 + channel];
+                channelData[i] = m_imageDesc.data[i * CHANNEL_COUNT + channel];
             }
             
             auto texture = vision::graphics::texture { };
             texture.create({
-                static_cast<std::uint32_t>(m_imageDesc.w),
-                static_cast<std::uint32_t>(m_imageDesc.h),
+                static_cast<std::uint32_t>(m_imageDesc.width),
+                static_cast<std::uint32_t>(m_imageDesc.height),
                 GL_TEXTURE_2D,
                 get_gl_channel(channel),
                 GL_RGB16,
                 GL_UNSIGNED_BYTE,
-                false,
                 reinterpret_cast<void*>(channelData.data())
             });
             

@@ -67,6 +67,7 @@ target_link_libraries(VisionApp
         glfw
         libglew_static
         imgui
+        stb
 )
 
 if (IS_DEBUG) 

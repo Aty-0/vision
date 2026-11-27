@@ -9,6 +9,7 @@
 #include <editor/editor_menu_bar.hpp>
 #include <editor/editor_image_preview_window.hpp>
 
+#include <io/image_loader.hpp>
 
 inline constexpr std::string_view get_load_status_str(vision::io::bmp::load_status status) {
     switch (status) {
@@ -24,13 +25,18 @@ inline constexpr std::string_view get_load_status_str(vision::io::bmp::load_stat
 static constexpr std::string_view DEFAULT_APP_NAME = "vision";
 
 static void add_image_to_preview_window(vision::editor::editor& editor) {
-    auto image = vision::io::bmp { };
-    auto status = image.load("1.bmp");
-    auto& imageDipHeader = image.get_dip_header();
-    VISION_ASSERT(status == vision::io::bmp::load_status::ok, "Can't load image {}", get_load_status_str(status));
+    //auto image = vision::io::bmp { };
+    //auto status = image.load("1.bmp");
+    //auto& imageDipHeader = image.get_dip_header();
+    //VISION_ASSERT(status == vision::io::bmp::load_status::ok, "Can't load image {}", get_load_status_str(status));
 
-    auto previewWindow = editor.get<vision::editor::editor_image_preview_window>();
-    previewWindow->set_image_data({ image.get_data(), imageDipHeader.width, imageDipHeader.height });
+    auto image = vision::io::image_loader::load("1.png");
+    if (image.has_value()) {
+        auto previewWindow = editor.get<vision::editor::editor_image_preview_window>();
+        previewWindow->set_image_data(std::move(image.value()));
+    } else {
+        VISION_ASSERT(false, "failed to load default image");
+    }
 }
 
 int main(int, char**) {    
@@ -49,8 +55,8 @@ int main(int, char**) {
     auto menuBar = vision::editor::editor_menu_bar { };
 
     auto on_destroy = [&]() {
-        window.destroy();
         gui.destroy();
+        window.destroy();
         vision::core::log.save("cat.log");
     };
 

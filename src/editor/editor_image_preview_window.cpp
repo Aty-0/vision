@@ -4,30 +4,35 @@
 #include <core/function.hpp>
 
 namespace vision::editor {
-    editor_image_preview_window::editor_image_preview_window() {    
+    editor_image_preview_window::editor_image_preview_window() :
+        m_currentTab { tab_type::RGB },
+        m_imageDesc { },
+        m_textureQueue { },
+        m_tabTexturesPool { },
+        m_isGenerating { },
+        m_generation { 0 },
+        m_taskMutex { },
+        m_taskCV { },
+        m_tasks { },
+        m_taskThread { &editor_image_preview_window::wait_for_tasks, this } {
         set_name("Preview##EditorImagePreviewWindow");
-    
-        m_taskThread = std::jthread(&editor_image_preview_window::wait_for_tasks, this);
     }
     
     void editor_image_preview_window::clear() {
+        std::lock_guard lock { m_taskMutex };
+        ++m_generation;
+
         for (auto& pool : m_tabTexturesPool) {
             pool.clear();
         }
+        m_isGenerating.fill(false);
 
-        for (auto& gen : m_isGenerating) {
-            gen = false;
-        }
-
-        while(!m_textureQueue.empty()) {
+        while (!m_textureQueue.empty()) {
             m_textureQueue.pop();
         }
-
-        std::lock_guard lock { m_taskMutex };
-        while(!m_tasks.empty()) {
+        while (!m_tasks.empty()) {
             m_tasks.pop();
         }
-        m_taskCV.notify_one();
     }
 
     void editor_image_preview_window::wait_for_tasks(std::stop_token stopToken) {
@@ -55,6 +60,7 @@ namespace vision::editor {
     }
 
     void editor_image_preview_window::set_image_data(io::image_info&& desc) {
+        ++m_generation;
         m_imageDesc = std::move(desc);
         for (auto& pool : m_tabTexturesPool) {
             pool.clear();
@@ -157,6 +163,7 @@ namespace vision::editor {
     }
 
     void editor_image_preview_window::generate_hsv_texture(tab_type tab, glm::vec3 addHsv) {
+        const auto gen = m_generation.load();
         // we are skipping alpha, because we don't need it because it's exercise restrictions ;d
         static constexpr auto CHANNEL_COUNT = 3;
         const auto size = static_cast<std::size_t>(m_imageDesc.width) * m_imageDesc.height;        
@@ -176,6 +183,7 @@ namespace vision::editor {
             data[i * CHANNEL_COUNT + 2] = static_cast<std::uint8_t>(glm::round(convertedRgb.b * 255.0f));
         }            
         
+        std::lock_guard lock { m_taskMutex };
         m_textureQueue.push({{
             static_cast<std::uint32_t>(m_imageDesc.width),
             static_cast<std::uint32_t>(m_imageDesc.height),
@@ -184,10 +192,11 @@ namespace vision::editor {
             GL_RGB16,
             GL_UNSIGNED_BYTE,
             nullptr
-        }, std::move(data), tab});            
+        }, std::move(data), tab, gen});            
     }
 
     void editor_image_preview_window::generate_rgb_textures(tab_type tab) {
+        const auto gen = m_generation.load();
         const auto size = static_cast<std::size_t>(m_imageDesc.width) * m_imageDesc.height;        
         // we are skipping alpha, because we don't need it because it's exercise restrictions ;d
         static constexpr auto CHANNEL_COUNT = 3;
@@ -197,7 +206,8 @@ namespace vision::editor {
             for (std::size_t i = 0; i < size; ++i) {
                 channelData[i] = m_imageDesc.data[i * CHANNEL_COUNT + channel];
             }
-            
+
+            std::lock_guard lock { m_taskMutex };
             m_textureQueue.push({{
                 static_cast<std::uint32_t>(m_imageDesc.width),
                 static_cast<std::uint32_t>(m_imageDesc.height),
@@ -206,7 +216,7 @@ namespace vision::editor {
                 GL_RGB16,
                 GL_UNSIGNED_BYTE,
                 nullptr
-            }, std::move(channelData), tab});
+            }, std::move(channelData), tab, gen});
         }
     }
 
@@ -221,6 +231,9 @@ namespace vision::editor {
         while (!finalQueue.empty()) {
             auto pending = std::move(finalQueue.front());
             finalQueue.pop();
+            if (pending.gen != m_generation.load()) {
+                continue;
+            }
 
             auto texture = vision::graphics::texture { };
             pending.desc.data = reinterpret_cast<std::uint8_t*>(pending.data.data());            
@@ -228,12 +241,13 @@ namespace vision::editor {
 
             const auto index = static_cast<std::size_t>(pending.tab);
             m_tabTexturesPool[index].push_back(std::move(texture));
+            m_isGenerating[index] = false;
         }
     }
 
     void editor_image_preview_window::draw_images([[maybe_unused]] vision::graphics::gui& gui, std::span<vision::graphics::texture> pool) {
         if (ImGui::BeginChild("#EditorImagePreviewChild")) {
-            if (pool.empty() || !m_textureQueue.empty()) {
+            if (pool.empty()) {
                 ImGui::Text("Generating...");
             } else {
                 for (const auto& handle : pool) {
@@ -258,12 +272,16 @@ namespace vision::editor {
             }
             if (ImGui::BeginTabItem("HSV")) {
                 static auto hsv = glm::vec3 { 0.0f, 0.0f, 0.0f };
-
-                ImGui::SliderFloat("Hue", &hsv.r, 0.0f, 359.0f);
-                ImGui::SliderFloat("Saturation", &hsv.g, 0.0f, 1.0f);
-                ImGui::SliderFloat("Value", &hsv.b, 0.0f, 1.0f);
-
-                draw_tab_content(gui, tab_type::HSV, &editor_image_preview_window::generate_hsv_texture, hsv);
+                bool changed = ImGui::SliderFloat("Hue", &hsv.r, 0.0f, 359.0f);
+                changed |= ImGui::SliderFloat("Saturation", &hsv.g, 0.0f, 1.0f);
+                changed |= ImGui::SliderFloat("Value", &hsv.b, 0.0f, 1.0f);
+                
+                if (changed) {
+                    clear();
+                } else {
+                    draw_tab_content(gui, tab_type::HSV, &editor_image_preview_window::generate_hsv_texture, hsv);
+                }
+    
                 ImGui::EndTabItem();
             }
             
@@ -278,7 +296,6 @@ namespace vision::editor {
         if (ImGui::Button("Clear")) {
             clear();
         }
-
         if (ImGui::BeginTabBar("Tasks #EditorPreviewWindowTabBarTasks")) {
             if (ImGui::BeginTabItem("Task1")) {
                 draw_task1_tab_bar(gui);

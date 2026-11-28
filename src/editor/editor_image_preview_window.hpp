@@ -45,21 +45,23 @@ namespace vision::editor {
             template <typename T, typename... Args>
             void draw_tab_content([[maybe_unused]] graphics::gui& gui, tab_type tab, T&& func, Args&&... args);
 
-            tab_type m_currentTab;
-            io::image_info m_imageDesc;
-            
             static constexpr auto TAB_COUNT = static_cast<std::size_t>(tab_type::COUNT);
 
             struct pending_texture_desc {
                 graphics::texture::desc desc;
                 std::vector<std::uint8_t> data;    
                 tab_type tab;
+                std::uint64_t gen;
             };
+
+            tab_type m_currentTab;
+            io::image_info m_imageDesc;        
 
             std::queue<pending_texture_desc> m_textureQueue;
             std::array<std::vector<graphics::texture>, TAB_COUNT> m_tabTexturesPool;
             // meh kinda stupid, but works
             std::array<bool, TAB_COUNT> m_isGenerating;
+            std::atomic<std::uint64_t> m_generation;
 
             std::mutex m_taskMutex;
             std::condition_variable_any m_taskCV;            

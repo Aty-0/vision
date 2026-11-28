@@ -14,7 +14,7 @@ namespace vision::editor {
         m_taskMutex { },
         m_taskCV { },
         m_tasks { },
-        m_taskThread { &editor_image_preview_window::wait_for_tasks, this } {
+        m_taskThread { [this](std::stop_token stopToken) { wait_for_tasks(stopToken); } } {
         set_name("Preview##EditorImagePreviewWindow");
     }
     

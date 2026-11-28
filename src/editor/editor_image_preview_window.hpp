@@ -24,24 +24,36 @@ namespace vision::editor {
             COUNT,
         };
 
+        enum class texture_resize_mode {
+            EXPAND,
+            NARROW
+        };
+
+        enum class texture_resize_algorithm {
+
+        };
+
         editor_image_preview_window();
         virtual void on_render(graphics::gui& gui);
 
         void set_image_data(io::image_info&& desc);
         
         private:
+            // clear textures and queues, etc
             void clear();
-
+            // thread wait for new tasks 
             void wait_for_tasks(std::stop_token stopToken);
-
+            // wait texture desc from thread then create it on main thread, because opengl is singlethreaded
             void update_texture_queue();
-
-            void draw_task1_tab_bar([[maybe_unused]] graphics::gui& gui);
-            
+            // draw texture pool
             void draw_images([[maybe_unused]] graphics::gui& gui, std::span<graphics::texture> pool);
+    
             void generate_rgb_textures(tab_type tab);
             void generate_hsv_texture(tab_type tab, glm::vec3 hsv);
-            
+            void generate_resized_texture();
+
+            void draw_task1_tab_bar([[maybe_unused]] graphics::gui& gui);
+                        
             template <typename T, typename... Args>
             void draw_tab_content([[maybe_unused]] graphics::gui& gui, tab_type tab, T&& func, Args&&... args);
 

@@ -115,6 +115,97 @@ namespace vision::editor {
         }, std::move(data), tab, gen});            
     }
 
+    struct biliniar_interpolation_result {
+        glm::uvec4 indeces;
+        glm::vec4 areaBounds;
+    };
+
+    void editor_image_preview_window::generate_resized_texture(tab_type tab) {
+        auto biliniar_interpolation = [](glm::uvec2 srcRes, 
+            glm::uvec2 dstRes, glm::uvec2 dstCoords, std::uint32_t totalChannelsCount) -> biliniar_interpolation_result {
+                // build a sample coords
+                auto sampleCoords = glm::vec2 { 
+                    static_cast<float>(dstCoords.x) * static_cast<float>(srcRes.x) / static_cast<float>(dstRes.x),
+                    static_cast<float>(dstCoords.y) * static_cast<float>(srcRes.y) / static_cast<float>(dstRes.y)
+                };
+
+                auto bounds = glm::vec4 {
+                    glm::floor(sampleCoords.x), // x1
+                    glm::floor(sampleCoords.y), // y1
+                    glm::min(glm::floor(sampleCoords.x) + 1, static_cast<float>(srcRes.x - 1)),  // x2
+                    glm::min(glm::floor(sampleCoords.y) + 1, static_cast<float>(srcRes.y - 1)) // y2
+                };
+                
+
+                auto fracOffset = glm::vec2 {
+                    sampleCoords.x - bounds.x, // a
+                    sampleCoords.y - bounds.y // b
+                };
+                
+                auto areaWeight = glm::vec4 {
+                    (1 - fracOffset.x) * (1 - fracOffset.y), // 1.1
+                    fracOffset.x * (1 - fracOffset.y), // 2.1
+                    (1 - fracOffset.x) * fracOffset.y, // 1.2
+                    fracOffset.x * fracOffset.y, // 2.2
+                };
+
+                auto indeces = glm::uvec4 { 
+                    (bounds.y * srcRes.x + bounds.x) * totalChannelsCount,
+                    (bounds.y * srcRes.x + bounds.z) * totalChannelsCount,
+                    (bounds.w * srcRes.x + bounds.x) * totalChannelsCount,
+                    (bounds.w * srcRes.x + bounds.z) * totalChannelsCount,
+                };
+
+                return biliniar_interpolation_result {
+                    indeces,
+                    areaWeight
+                };
+        };
+
+        const auto gen = m_generation.load();
+
+        static constexpr auto CHANNEL_COUNT = 3;
+
+        // TODO: remove 
+        const auto srcRes = glm::uvec2 { m_imageDesc.width, m_imageDesc.height };
+        const auto TEMP_DST_RESOLUTION = glm::uvec2 { 
+            static_cast<std::uint32_t>(128), 
+            static_cast<std::uint32_t>(128) 
+        };
+        
+        const auto dstSize = static_cast<std::size_t>(TEMP_DST_RESOLUTION.x) * TEMP_DST_RESOLUTION.y;
+        auto dstData = std::vector<std::uint8_t>(dstSize * CHANNEL_COUNT);
+        for (std::size_t i = 0; i < dstSize; ++i) {
+            auto dstCoords = glm::uvec2{ 
+                static_cast<std::uint32_t>(glm::mod(static_cast<float>(i), 
+                static_cast<float>(TEMP_DST_RESOLUTION.x))),
+                glm::floor(i / TEMP_DST_RESOLUTION.x)
+            };
+
+            auto result = biliniar_interpolation(srcRes, TEMP_DST_RESOLUTION, dstCoords, CHANNEL_COUNT);
+
+            for (std::int32_t channel = 0; channel < CHANNEL_COUNT; ++channel) {
+                dstData[i * CHANNEL_COUNT + channel] = static_cast<std::uint8_t>(glm::round(
+                    result.areaBounds.x * m_imageDesc.data[result.indeces.x + channel] 
+                    + result.areaBounds.y * m_imageDesc.data[result.indeces.y + channel] 
+                    + result.areaBounds.z * m_imageDesc.data[result.indeces.z + channel] 
+                    + result.areaBounds.w * m_imageDesc.data[result.indeces.w + channel]));
+            }
+        }
+
+        
+        std::lock_guard lock { m_taskMutex };
+        m_textureQueue.push({{
+            TEMP_DST_RESOLUTION.x,
+            TEMP_DST_RESOLUTION.y,
+            GL_TEXTURE_2D,
+            GL_RGB,
+            GL_RGB16,
+            GL_UNSIGNED_BYTE,
+            nullptr
+        }, std::move(dstData), tab, gen});
+    }
+
     void editor_image_preview_window::generate_rgb_textures(tab_type tab) {
         const auto gen = m_generation.load();
         const auto size = static_cast<std::size_t>(m_imageDesc.width) * m_imageDesc.height;        
@@ -170,12 +261,17 @@ namespace vision::editor {
             if (pool.empty()) {
                 ImGui::Text("Generating...");
             } else {
+                static float scaling = 1.0f;
+                ImGui::SliderFloat("Image Scaling", &scaling, 0.5f, 100.0f);
                 for (const auto& handle : pool) {
                     const auto windowSize = ImGui::GetWindowSize();
                     const auto ratio = windowSize.x / windowSize.y;
 
                     ImGui::Image(static_cast<ImTextureID>(handle.id()),
-                        ImVec2 { static_cast<float>(m_imageDesc.width / ratio), static_cast<float>(m_imageDesc.height / ratio) },
+                        ImVec2 { 
+                            scaling * (static_cast<float>(handle.description().width) / ratio), 
+                            scaling * (static_cast<float>(handle.description().height) / ratio)
+                        },
                         ImVec2 { 0.0f, 1.0f }, ImVec2 { 1.0f, 0.0f });  
                     ImGui::SameLine();
                     ImGui::Dummy({ 5.0f, 0.0f });
@@ -204,11 +300,12 @@ namespace vision::editor {
                 } else {
                     draw_tab_content(gui, tab_type::HSV, &editor_image_preview_window::generate_hsv_texture, hsv);
                 }
-    
+                
                 ImGui::EndTabItem();
             }
             
             if (ImGui::BeginTabItem("Image Resizing")) {
+                draw_tab_content(gui, tab_type::RESIZE, &editor_image_preview_window::generate_resized_texture);
                 ImGui::EndTabItem();          
             }
             ImGui::EndTabBar();

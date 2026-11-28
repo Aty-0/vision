@@ -20,13 +20,14 @@ namespace vision::editor {
         enum class tab_type {
             RGB = 0,
             HSV,
+            RESIZE,
 
             COUNT,
         };
 
         enum class texture_resize_mode {
-            EXPAND,
-            NARROW
+            UPSCALE,
+            DOWNSCALE
         };
 
         enum class texture_resize_algorithm {
@@ -50,7 +51,7 @@ namespace vision::editor {
     
             void generate_rgb_textures(tab_type tab);
             void generate_hsv_texture(tab_type tab, glm::vec3 hsv);
-            void generate_resized_texture();
+            void generate_resized_texture(tab_type tab);
 
             void draw_task1_tab_bar([[maybe_unused]] graphics::gui& gui);
                         

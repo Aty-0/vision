@@ -53,7 +53,7 @@ namespace vision::editor {
     
             void generate_rgb_textures(tab_type tab);
             void generate_hsv_texture(tab_type tab, glm::vec3 hsv);
-            void generate_resized_texture(tab_type tab);
+            void generate_resized_texture(tab_type tab, glm::uvec2 dstResolution);
 
             void draw_task1_tab_bar([[maybe_unused]] graphics::gui& gui);
             
@@ -91,6 +91,8 @@ namespace vision::editor {
             float m_imageScale;
             // task 1: hsv
             glm::vec3 m_additionalHSV;
+            // task 1: scaling
+            glm::uvec2 m_dstResolution; 
 
     };
 

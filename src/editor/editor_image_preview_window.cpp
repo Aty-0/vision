@@ -18,7 +18,8 @@ namespace vision::editor {
         m_taskThread { [this](std::stop_token stopToken) { wait_for_tasks(stopToken); } },
         m_refreshImage { false },
         m_imageScale { 1.0f },
-        m_additionalHSV { 0 } {
+        m_additionalHSV { 0 },
+        m_dstResolution { 128 } {
         set_name("Preview##EditorImagePreviewWindow");
     }
     
@@ -125,7 +126,7 @@ namespace vision::editor {
         glm::vec4 areaBounds;
     };
 
-    void editor_image_preview_window::generate_resized_texture(tab_type tab) {
+    void editor_image_preview_window::generate_resized_texture(tab_type tab, glm::uvec2 dstResolution) {
         auto biliniar_interpolation = [](glm::uvec2 srcRes, 
             glm::uvec2 dstRes, glm::uvec2 dstCoords, std::uint32_t totalChannelsCount) -> biliniar_interpolation_result {
                 // build a sample coords
@@ -169,23 +170,17 @@ namespace vision::editor {
         const auto gen = m_generation.load();
 
         static constexpr auto CHANNEL_COUNT = 3;
-
-        // TODO: remove 
+ 
         const auto srcRes = glm::uvec2 { m_imageDesc.width, m_imageDesc.height };
-        const auto TEMP_DST_RESOLUTION = glm::uvec2 { 
-            static_cast<std::uint32_t>(128), 
-            static_cast<std::uint32_t>(128) 
-        };
-        
-        const auto dstSize = static_cast<std::size_t>(TEMP_DST_RESOLUTION.x) * TEMP_DST_RESOLUTION.y;
+        const auto dstSize = static_cast<std::size_t>(dstResolution.x) * dstResolution.y;
         auto dstData = std::vector<std::uint8_t>(dstSize * CHANNEL_COUNT);
         for (std::size_t i = 0; i < dstSize; ++i) {
             auto dstCoords = glm::uvec2 {
-                static_cast<std::uint32_t>(i % TEMP_DST_RESOLUTION.x),
-                static_cast<std::uint32_t>(i / TEMP_DST_RESOLUTION.x)
+                i % dstResolution.x,
+                static_cast<std::uint32_t>(i / dstResolution.x)
             };
 
-            auto result = biliniar_interpolation(srcRes, TEMP_DST_RESOLUTION, dstCoords, CHANNEL_COUNT);
+            auto result = biliniar_interpolation(srcRes, dstResolution, dstCoords, CHANNEL_COUNT);
 
             for (std::int32_t channel = 0; channel < CHANNEL_COUNT; ++channel) {
                 dstData[i * CHANNEL_COUNT + channel] = static_cast<std::uint8_t>(glm::round(
@@ -199,8 +194,8 @@ namespace vision::editor {
         
         std::lock_guard lock { m_taskMutex };
         m_textureQueue.push({{
-            TEMP_DST_RESOLUTION.x,
-            TEMP_DST_RESOLUTION.y,
+            dstResolution.x,
+            dstResolution.y,
             GL_TEXTURE_2D,
             GL_RGB,
             GL_RGB16,
@@ -271,6 +266,11 @@ namespace vision::editor {
                     m_refreshImage |= ImGui::SliderFloat("Saturation", &m_additionalHSV.g, 0.0f, 1.0f);
                     m_refreshImage |= ImGui::SliderFloat("Value", &m_additionalHSV.b, 0.0f, 1.0f);                
                     break;
+                }
+                case tab_type::RESIZE: {
+                    ImGui::TextDisabled("Src Resolution, w: %i h: %i", m_imageDesc.width, m_imageDesc.height);
+                    m_refreshImage = ImGui::InputScalarN("Dst Resolution", ImGuiDataType_::ImGuiDataType_U32, &m_dstResolution[0], 2);
+                    break;   
                 }        
 
                 default: break; // Do nothing
@@ -316,7 +316,7 @@ namespace vision::editor {
             }
             
             if (ImGui::BeginTabItem("Image Resizing")) {
-                draw_tab_content(gui, tab_type::RESIZE, &editor_image_preview_window::generate_resized_texture);
+                draw_tab_content(gui, tab_type::RESIZE, &editor_image_preview_window::generate_resized_texture, m_dstResolution);
                 ImGui::EndTabItem();          
             }
             ImGui::EndTabBar();

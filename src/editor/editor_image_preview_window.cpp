@@ -4,6 +4,7 @@
 #include <core/function.hpp>
 #include <algorithms/convert_hsv.hpp>
 #include <algorithms/biliniar_interpolation.hpp>
+#include <algorithms/mse.hpp>
 
 namespace vision::editor {
     editor_image_preview_window::editor_image_preview_window() :
@@ -19,6 +20,7 @@ namespace vision::editor {
         m_taskThread { [this](std::stop_token stopToken) { wait_for_tasks(stopToken); } },
         m_refreshImage { false },
         m_imageScale { 1.0f },
+        m_mse { 0 },
         m_additionalHSV { 0 },
         m_dstResolution { 0 } {
         set_name("Preview##EditorImagePreviewWindow");
@@ -96,7 +98,7 @@ namespace vision::editor {
         // we are skipping alpha, because we don't need it because it's exercise restrictions ;d
         static constexpr auto CHANNEL_COUNT = 3;
         const auto size = static_cast<std::size_t>(m_imageDesc.width) * m_imageDesc.height;        
-        auto data = std::vector<std::uint8_t>(size * CHANNEL_COUNT);
+        auto dst = std::vector<std::uint8_t>(size * CHANNEL_COUNT);
 
         for (std::size_t i = 0; i < size; ++i) {
             auto initialRgb = glm::vec3 { 
@@ -107,11 +109,17 @@ namespace vision::editor {
 
             auto hsv = algorithms::convert_rgb_to_hsv({ initialRgb.r, initialRgb.g, initialRgb.b });            
             auto convertedRgb = glm::clamp(algorithms::convert_hsv_to_rgb({ hsv.r + addHsv.r, hsv.g + addHsv.g, hsv.b + addHsv.b }), 0.0f, 1.0f);            
-            data[i * CHANNEL_COUNT + 0] = static_cast<std::uint8_t>(glm::round(convertedRgb.r * 255.0f));
-            data[i * CHANNEL_COUNT + 1] = static_cast<std::uint8_t>(glm::round(convertedRgb.g * 255.0f));
-            data[i * CHANNEL_COUNT + 2] = static_cast<std::uint8_t>(glm::round(convertedRgb.b * 255.0f));
-        }            
+            dst[i * CHANNEL_COUNT + 0] = static_cast<std::uint8_t>(glm::round(convertedRgb.r * 255.0f));
+            dst[i * CHANNEL_COUNT + 1] = static_cast<std::uint8_t>(glm::round(convertedRgb.g * 255.0f));
+            dst[i * CHANNEL_COUNT + 2] = static_cast<std::uint8_t>(glm::round(convertedRgb.b * 255.0f));
+        }
         
+        m_mse = algorithms::mse({
+            m_imageDesc.data,
+            { m_imageDesc.width, m_imageDesc.height },
+            CHANNEL_COUNT
+        }, dst);
+
         std::lock_guard lock { m_taskMutex };
         m_textureQueue.push({{
             static_cast<std::uint32_t>(m_imageDesc.width),
@@ -121,38 +129,50 @@ namespace vision::editor {
             GL_RGB16,
             GL_UNSIGNED_BYTE,
             nullptr
-        }, std::move(data), tab, gen});            
+        }, std::move(dst), tab, gen});            
     }
 
     void editor_image_preview_window::generate_resized_texture(tab_type tab, glm::uvec2 dstResolution) {
-        const auto gen = m_generation.load();
-
         static constexpr auto CHANNEL_COUNT = 3;
- 
+        const auto gen = m_generation.load();
         const auto srcRes = glm::uvec2 { m_imageDesc.width, m_imageDesc.height };
-        const auto dstSize = static_cast<std::size_t>(dstResolution.x) * dstResolution.y;
-        auto dstData = std::vector<std::uint8_t>(dstSize * CHANNEL_COUNT);
-        for (std::size_t i = 0; i < dstSize; ++i) {
-            const auto dstCoords = glm::uvec2 {
-                i % dstResolution.x,
-                static_cast<std::uint32_t>(i / dstResolution.x)
-            };
-
-            const auto result = algorithms::biliniar_interpolation({srcRes, 
-                dstResolution, 
-                dstCoords, 
-                CHANNEL_COUNT});
-
-            for (std::int32_t channel = 0; channel < CHANNEL_COUNT; ++channel) {
-                dstData[i * CHANNEL_COUNT + channel] = static_cast<std::uint8_t>(glm::round(
-                    result.areaBounds.x * m_imageDesc.data[result.indeces.x + channel] 
-                    + result.areaBounds.y * m_imageDesc.data[result.indeces.y + channel] 
-                    + result.areaBounds.z * m_imageDesc.data[result.indeces.z + channel] 
-                    + result.areaBounds.w * m_imageDesc.data[result.indeces.w + channel]));
-            }
-        }
-
         
+        auto create_resized_image = [&](std::span<std::uint8_t> srcData, glm::uvec2 srcRes, glm::uvec2 dstResolution) -> std::vector<std::uint8_t> {
+            const auto dstSize = static_cast<std::size_t>(dstResolution.x) * dstResolution.y;
+            auto dstData = std::vector<std::uint8_t>(dstSize * CHANNEL_COUNT);
+            for (std::size_t i = 0; i < dstSize; ++i) {
+                const auto dstCoords = glm::uvec2 {
+                    i % dstResolution.x,
+                    static_cast<std::uint32_t>(i / dstResolution.x)
+                };
+    
+                const auto result = algorithms::biliniar_interpolation({srcRes, 
+                    dstResolution, 
+                    dstCoords, 
+                    CHANNEL_COUNT});
+    
+                for (std::int32_t channel = 0; channel < CHANNEL_COUNT; ++channel) {
+                    dstData[i * CHANNEL_COUNT + channel] = static_cast<std::uint8_t>(glm::round(
+                        result.areaBounds.x * srcData[result.indeces.x + channel] 
+                        + result.areaBounds.y * srcData[result.indeces.y + channel] 
+                        + result.areaBounds.z * srcData[result.indeces.z + channel] 
+                        + result.areaBounds.w * srcData[result.indeces.w + channel]));
+                }
+            }
+            return dstData;
+        };
+        
+        auto dstData = create_resized_image(m_imageDesc.data, srcRes, dstResolution);
+
+        // calculate mse by reverting distination image to source 
+        m_mse = algorithms::mse({ 
+            m_imageDesc.data,
+            srcRes,
+            CHANNEL_COUNT
+        }, [&]() -> std::vector<std::uint8_t> {            
+            return create_resized_image(dstData, dstResolution, srcRes);
+        });
+
         std::lock_guard lock { m_taskMutex };
         m_textureQueue.push({{
             dstResolution.x,
@@ -220,6 +240,11 @@ namespace vision::editor {
         constexpr auto size = ImVec2(300.0f, 0.0f);
 
         if (ImGui::BeginChild("#EditorImagePreviewInspectorChild", size)) {
+            // TODO: not sure 
+            if (tab != tab_type::RGB) {
+                ImGui::Text("mse: %f", m_mse);
+            }
+
             ImGui::SliderFloat("Image Scaling", &m_imageScale, 0.5f, 100.0f);            
             switch (tab) {
                 case tab_type::HSV: {

@@ -89,6 +89,7 @@ namespace vision::editor {
             // --------------------------------
             bool m_refreshImage;
             float m_imageScale;
+            float m_mse;
             // task 1: hsv
             glm::vec3 m_additionalHSV;
             // task 1: scaling

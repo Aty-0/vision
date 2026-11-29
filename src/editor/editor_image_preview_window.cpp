@@ -242,7 +242,7 @@ namespace vision::editor {
         if (ImGui::BeginChild("#EditorImagePreviewInspectorChild", size)) {
             // TODO: not sure 
             if (tab != tab_type::RGB) {
-                ImGui::Text("mse: %f", m_mse);
+                ImGui::TextDisabled("mse: %f", m_mse);
             }
 
             ImGui::SliderFloat("Image Scaling", &m_imageScale, 0.5f, 100.0f);            
@@ -290,10 +290,19 @@ namespace vision::editor {
     }
 
     void editor_image_preview_window::draw_images([[maybe_unused]] vision::graphics::gui& gui, std::span<vision::graphics::texture> pool) {
-        if (ImGui::BeginChild("#EditorImagePreviewImagesChild")) {
+        static constexpr auto DRAG_MOUSE_BUTTON = ImGuiMouseButton_::ImGuiMouseButton_Left;
+        static constexpr auto ZERO_SIZE = ImVec2 { 0, 0 };
+        static constexpr auto CHILD_FLAGS = ImGuiChildFlags_::ImGuiChildFlags_Borders;
+        static constexpr auto WINDOW_FLAGS = ImGuiWindowFlags_::ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_::ImGuiWindowFlags_NoScrollWithMouse;
+
+        static auto offset = ImVec2 { 0, 0 };
+        
+        bool hovered = false;
+        if (ImGui::BeginChild("#EditorImagePreviewImagesChild", ZERO_SIZE, CHILD_FLAGS, WINDOW_FLAGS)) {
             if (pool.empty()) {
                 ImGui::Text("Generating...");
             } else {
+                ImGui::SetCursorPos(offset);
                 for (const auto& handle : pool) {
                     const auto windowSize = ImGui::GetWindowSize();
                     const auto ratio = windowSize.x / windowSize.y;
@@ -303,13 +312,40 @@ namespace vision::editor {
                             m_imageScale * (static_cast<float>(handle.description().width) / ratio), 
                             m_imageScale * (static_cast<float>(handle.description().height) / ratio)
                         },
-                        ImVec2 { 0.0f, 1.0f }, ImVec2 { 1.0f, 0.0f });  
+                        ImVec2 { 0.0f, 1.0f }, ImVec2 { 1.0f, 0.0f });
+                    hovered |= ImGui::IsItemHovered();  
                     ImGui::SameLine();
                     ImGui::Dummy({ 5.0f, 0.0f });
                     ImGui::SameLine();
                 }
             }
-        }
+            
+            const auto& io = ImGui::GetIO();
+            if (hovered && ImGui::IsMouseDragging(DRAG_MOUSE_BUTTON)) {
+                auto delta = io.MouseDelta;
+                offset.x += delta.x;
+                offset.y += delta.y;           
+            }
+
+            static constexpr auto PRECESSION = 0.1f;
+            auto wheel = io.MouseWheel;
+            if (hovered && wheel != 0) {
+                auto oldScale = m_imageScale;
+                m_imageScale = glm::clamp(m_imageScale * (1.0f + wheel * PRECESSION), 0.5f, 100.0f);
+    
+                // cursor position relative to the image's current top-left corner
+                auto winPos   = ImGui::GetWindowPos();
+                auto mousePos = ImGui::GetMousePos();
+                auto relMouse = ImVec2 {
+                    mousePos.x - (winPos.x + offset.x),
+                    mousePos.y - (winPos.y + offset.y)
+                };
+                // shift offset so the point under the cursor doesn't move
+                auto scaleRatio = m_imageScale / oldScale;
+                offset.x -= relMouse.x * (scaleRatio - 1.0f);
+                offset.y -= relMouse.y * (scaleRatio - 1.0f);
+            }
+        }    
 
         ImGui::EndChild();
     }

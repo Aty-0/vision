@@ -3,6 +3,7 @@
 #include <core/logger.hpp>
 #include <core/function.hpp>
 #include <algorithms/convert_hsv.hpp>
+#include <algorithms/biliniar_interpolation.hpp>
 
 namespace vision::editor {
     editor_image_preview_window::editor_image_preview_window() :
@@ -121,52 +122,7 @@ namespace vision::editor {
         }, std::move(data), tab, gen});            
     }
 
-    struct biliniar_interpolation_result {
-        glm::uvec4 indeces;
-        glm::vec4 areaBounds;
-    };
-
     void editor_image_preview_window::generate_resized_texture(tab_type tab, glm::uvec2 dstResolution) {
-        auto biliniar_interpolation = [](glm::uvec2 srcRes, 
-            glm::uvec2 dstRes, glm::uvec2 dstCoords, std::uint32_t totalChannelsCount) -> biliniar_interpolation_result {
-                // build a sample coords
-                auto sampleCoords = glm::vec2 {
-                    (static_cast<float>(dstCoords.x) + 0.5f) * static_cast<float>(srcRes.x) / static_cast<float>(dstRes.x) - 0.5f,
-                    (static_cast<float>(dstCoords.y) + 0.5f) * static_cast<float>(srcRes.y) / static_cast<float>(dstRes.y) - 0.5f
-                };
-                sampleCoords = glm::clamp(sampleCoords, glm::vec2 { 0.0f }, glm::vec2 { srcRes.x - 1, srcRes.y - 1 });
-
-                const auto x1 = static_cast<std::size_t>(sampleCoords.x);
-                const auto y1 = static_cast<std::size_t>(sampleCoords.y);
-                const auto x2 = std::min(x1 + 1, static_cast<std::size_t>(srcRes.x - 1));
-                const auto y2 = std::min(y1 + 1, static_cast<std::size_t>(srcRes.y - 1));
-                
-
-                const auto fracOffset = glm::vec2 {
-                    sampleCoords.x - x1, // a
-                    sampleCoords.y - y1 // b
-                };
-                
-                const auto areaWeight = glm::vec4 {
-                    (1 - fracOffset.x) * (1 - fracOffset.y), // 1.1
-                    fracOffset.x * (1 - fracOffset.y), // 2.1
-                    (1 - fracOffset.x) * fracOffset.y, // 1.2
-                    fracOffset.x * fracOffset.y, // 2.2
-                };
-
-                const auto indeces = glm::uvec4 { 
-                    (y1 * srcRes.x + x1) * totalChannelsCount,
-                    (y1 * srcRes.x + x2) * totalChannelsCount,
-                    (y2 * srcRes.x + x1) * totalChannelsCount,
-                    (y2 * srcRes.x + x2) * totalChannelsCount,
-                };
-
-                return biliniar_interpolation_result {
-                    indeces,
-                    areaWeight
-                };
-        };
-
         const auto gen = m_generation.load();
 
         static constexpr auto CHANNEL_COUNT = 3;
@@ -175,12 +131,15 @@ namespace vision::editor {
         const auto dstSize = static_cast<std::size_t>(dstResolution.x) * dstResolution.y;
         auto dstData = std::vector<std::uint8_t>(dstSize * CHANNEL_COUNT);
         for (std::size_t i = 0; i < dstSize; ++i) {
-            auto dstCoords = glm::uvec2 {
+            const auto dstCoords = glm::uvec2 {
                 i % dstResolution.x,
                 static_cast<std::uint32_t>(i / dstResolution.x)
             };
 
-            auto result = biliniar_interpolation(srcRes, dstResolution, dstCoords, CHANNEL_COUNT);
+            const auto result = algorithms::biliniar_interpolation({srcRes, 
+                dstResolution, 
+                dstCoords, 
+                CHANNEL_COUNT});
 
             for (std::int32_t channel = 0; channel < CHANNEL_COUNT; ++channel) {
                 dstData[i * CHANNEL_COUNT + channel] = static_cast<std::uint8_t>(glm::round(

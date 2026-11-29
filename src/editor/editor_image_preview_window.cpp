@@ -142,7 +142,7 @@ namespace vision::editor {
             auto dstData = std::vector<std::uint8_t>(dstSize * CHANNEL_COUNT);
             for (std::size_t i = 0; i < dstSize; ++i) {
                 const auto dstCoords = glm::uvec2 {
-                    i % dstResolution.x,
+                    static_cast<std::uint32_t>(i % dstResolution.x),
                     static_cast<std::uint32_t>(i / dstResolution.x)
                 };
     

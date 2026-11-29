@@ -20,7 +20,7 @@ namespace vision::editor {
         m_refreshImage { false },
         m_imageScale { 1.0f },
         m_additionalHSV { 0 },
-        m_dstResolution { 128 } {
+        m_dstResolution { 0 } {
         set_name("Preview##EditorImagePreviewWindow");
     }
     
@@ -73,6 +73,8 @@ namespace vision::editor {
         for (auto& pool : m_tabTexturesPool) {
             pool.clear();
         }
+
+        m_dstResolution = { m_imageDesc.width, m_imageDesc.height };
     }
 
     static constexpr std::uint32_t get_gl_channel(std::uint32_t channel) {
@@ -228,7 +230,31 @@ namespace vision::editor {
                 }
                 case tab_type::RESIZE: {
                     ImGui::TextDisabled("Src Resolution, w: %i h: %i", m_imageDesc.width, m_imageDesc.height);
-                    m_refreshImage = ImGui::InputScalarN("Dst Resolution", ImGuiDataType_::ImGuiDataType_U32, &m_dstResolution[0], 2);
+                    
+                    if (ImGui::Button("2x")) {
+                        m_dstResolution = glm::uvec2 { m_imageDesc.width * 2, m_imageDesc.height * 2 };
+                        m_refreshImage = true;
+                    }
+                    
+                    ImGui::SameLine();
+
+                    if (ImGui::Button("1x")) {
+                        m_dstResolution = glm::uvec2 { m_imageDesc.width, m_imageDesc.height };
+                        m_refreshImage = true;
+                    }
+                    
+                    ImGui::SameLine();
+                    
+                    if (ImGui::Button("0.5x")) {
+                        m_dstResolution = glm::uvec2 { 
+                            static_cast<std::uint32_t>(glm::round(m_imageDesc.width * 0.5f)), 
+                            static_cast<std::uint32_t>(glm::round(m_imageDesc.height * 0.5f)) };
+
+                        m_refreshImage = true;
+                    }
+
+
+                    m_refreshImage |= ImGui::InputScalarN("Dst Resolution", ImGuiDataType_::ImGuiDataType_U32, &m_dstResolution[0], 2);
                     break;   
                 }        
 

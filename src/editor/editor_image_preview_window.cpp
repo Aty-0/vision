@@ -15,7 +15,10 @@ namespace vision::editor {
         m_taskMutex { },
         m_taskCV { },
         m_tasks { },
-        m_taskThread { [this](std::stop_token stopToken) { wait_for_tasks(stopToken); } } {
+        m_taskThread { [this](std::stop_token stopToken) { wait_for_tasks(stopToken); } },
+        m_refreshImage { false },
+        m_imageScale { 1.0f },
+        m_additionalHSV { 0 } {
         set_name("Preview##EditorImagePreviewWindow");
     }
     
@@ -124,36 +127,35 @@ namespace vision::editor {
         auto biliniar_interpolation = [](glm::uvec2 srcRes, 
             glm::uvec2 dstRes, glm::uvec2 dstCoords, std::uint32_t totalChannelsCount) -> biliniar_interpolation_result {
                 // build a sample coords
-                auto sampleCoords = glm::vec2 { 
-                    static_cast<float>(dstCoords.x) * static_cast<float>(srcRes.x) / static_cast<float>(dstRes.x),
-                    static_cast<float>(dstCoords.y) * static_cast<float>(srcRes.y) / static_cast<float>(dstRes.y)
+                auto sampleCoords = glm::vec2 {
+                    (static_cast<float>(dstCoords.x) + 0.5f) * static_cast<float>(srcRes.x) / static_cast<float>(dstRes.x) - 0.5f,
+                    (static_cast<float>(dstCoords.y) + 0.5f) * static_cast<float>(srcRes.y) / static_cast<float>(dstRes.y) - 0.5f
                 };
+                sampleCoords = glm::clamp(sampleCoords, glm::vec2 { 0.0f }, glm::vec2 { srcRes.x - 1, srcRes.y - 1 });
 
-                auto bounds = glm::vec4 {
-                    glm::floor(sampleCoords.x), // x1
-                    glm::floor(sampleCoords.y), // y1
-                    glm::min(glm::floor(sampleCoords.x) + 1, static_cast<float>(srcRes.x - 1)),  // x2
-                    glm::min(glm::floor(sampleCoords.y) + 1, static_cast<float>(srcRes.y - 1)) // y2
-                };
+                const auto x1 = static_cast<std::size_t>(sampleCoords.x);
+                const auto y1 = static_cast<std::size_t>(sampleCoords.y);
+                const auto x2 = std::min(x1 + 1, static_cast<std::size_t>(srcRes.x - 1));
+                const auto y2 = std::min(y1 + 1, static_cast<std::size_t>(srcRes.y - 1));
                 
 
-                auto fracOffset = glm::vec2 {
-                    sampleCoords.x - bounds.x, // a
-                    sampleCoords.y - bounds.y // b
+                const auto fracOffset = glm::vec2 {
+                    sampleCoords.x - x1, // a
+                    sampleCoords.y - y1 // b
                 };
                 
-                auto areaWeight = glm::vec4 {
+                const auto areaWeight = glm::vec4 {
                     (1 - fracOffset.x) * (1 - fracOffset.y), // 1.1
                     fracOffset.x * (1 - fracOffset.y), // 2.1
                     (1 - fracOffset.x) * fracOffset.y, // 1.2
                     fracOffset.x * fracOffset.y, // 2.2
                 };
 
-                auto indeces = glm::uvec4 { 
-                    (bounds.y * srcRes.x + bounds.x) * totalChannelsCount,
-                    (bounds.y * srcRes.x + bounds.z) * totalChannelsCount,
-                    (bounds.w * srcRes.x + bounds.x) * totalChannelsCount,
-                    (bounds.w * srcRes.x + bounds.z) * totalChannelsCount,
+                const auto indeces = glm::uvec4 { 
+                    (y1 * srcRes.x + x1) * totalChannelsCount,
+                    (y1 * srcRes.x + x2) * totalChannelsCount,
+                    (y2 * srcRes.x + x1) * totalChannelsCount,
+                    (y2 * srcRes.x + x2) * totalChannelsCount,
                 };
 
                 return biliniar_interpolation_result {
@@ -176,10 +178,9 @@ namespace vision::editor {
         const auto dstSize = static_cast<std::size_t>(TEMP_DST_RESOLUTION.x) * TEMP_DST_RESOLUTION.y;
         auto dstData = std::vector<std::uint8_t>(dstSize * CHANNEL_COUNT);
         for (std::size_t i = 0; i < dstSize; ++i) {
-            auto dstCoords = glm::uvec2{ 
-                static_cast<std::uint32_t>(glm::mod(static_cast<float>(i), 
-                static_cast<float>(TEMP_DST_RESOLUTION.x))),
-                glm::floor(i / TEMP_DST_RESOLUTION.x)
+            auto dstCoords = glm::uvec2 {
+                static_cast<std::uint32_t>(i % TEMP_DST_RESOLUTION.x),
+                static_cast<std::uint32_t>(i / TEMP_DST_RESOLUTION.x)
             };
 
             auto result = biliniar_interpolation(srcRes, TEMP_DST_RESOLUTION, dstCoords, CHANNEL_COUNT);
@@ -255,22 +256,40 @@ namespace vision::editor {
             m_isGenerating[index] = false;
         }
     }
+    
+    void editor_image_preview_window::draw_inspector(tab_type tab) {
+        // TODO: calculate size, temporary fixed
+        constexpr auto size = ImVec2(300.0f, 0.0f);
+
+        if (ImGui::BeginChild("#EditorImagePreviewInspectorChild", size)) {
+            ImGui::SliderFloat("Image Scaling", &m_imageScale, 0.5f, 100.0f);            
+            switch (tab) {
+                case tab_type::HSV: {
+                    m_refreshImage = ImGui::SliderFloat("Hue", &m_additionalHSV.r, 0.0f, 359.0f);
+                    m_refreshImage |= ImGui::SliderFloat("Saturation", &m_additionalHSV.g, 0.0f, 1.0f);
+                    m_refreshImage |= ImGui::SliderFloat("Value", &m_additionalHSV.b, 0.0f, 1.0f);                
+                    break;
+                }        
+
+                default: break; // Do nothing
+            }
+        }
+        ImGui::EndChild();
+    }
 
     void editor_image_preview_window::draw_images([[maybe_unused]] vision::graphics::gui& gui, std::span<vision::graphics::texture> pool) {
-        if (ImGui::BeginChild("#EditorImagePreviewChild")) {
+        if (ImGui::BeginChild("#EditorImagePreviewImagesChild")) {
             if (pool.empty()) {
                 ImGui::Text("Generating...");
             } else {
-                static float scaling = 1.0f;
-                ImGui::SliderFloat("Image Scaling", &scaling, 0.5f, 100.0f);
                 for (const auto& handle : pool) {
                     const auto windowSize = ImGui::GetWindowSize();
                     const auto ratio = windowSize.x / windowSize.y;
 
                     ImGui::Image(static_cast<ImTextureID>(handle.id()),
                         ImVec2 { 
-                            scaling * (static_cast<float>(handle.description().width) / ratio), 
-                            scaling * (static_cast<float>(handle.description().height) / ratio)
+                            m_imageScale * (static_cast<float>(handle.description().width) / ratio), 
+                            m_imageScale * (static_cast<float>(handle.description().height) / ratio)
                         },
                         ImVec2 { 0.0f, 1.0f }, ImVec2 { 1.0f, 0.0f });  
                     ImGui::SameLine();
@@ -278,9 +297,9 @@ namespace vision::editor {
                     ImGui::SameLine();
                 }
             }
-
-            ImGui::EndChild();
         }
+
+        ImGui::EndChild();
     }
 
     void editor_image_preview_window::draw_task1_tab_bar([[maybe_unused]] vision::graphics::gui& gui) {
@@ -289,18 +308,8 @@ namespace vision::editor {
                 draw_tab_content(gui, tab_type::RGB, &editor_image_preview_window::generate_rgb_textures);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("HSV")) {
-                static auto hsv = glm::vec3 { 0.0f, 0.0f, 0.0f };
-                bool changed = ImGui::SliderFloat("Hue", &hsv.r, 0.0f, 359.0f);
-                changed |= ImGui::SliderFloat("Saturation", &hsv.g, 0.0f, 1.0f);
-                changed |= ImGui::SliderFloat("Value", &hsv.b, 0.0f, 1.0f);
-                
-                if (changed) {
-                    clear();
-                } else {
-                    draw_tab_content(gui, tab_type::HSV, &editor_image_preview_window::generate_hsv_texture, hsv);
-                }
-                
+            if (ImGui::BeginTabItem("HSV")) {             
+                draw_tab_content(gui, tab_type::HSV, &editor_image_preview_window::generate_hsv_texture, m_additionalHSV);                
                 ImGui::EndTabItem();
             }
             

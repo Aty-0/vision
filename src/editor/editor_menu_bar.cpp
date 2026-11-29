@@ -1,8 +1,13 @@
 #include <editor/editor_menu_bar.hpp>
 #include <editor/editor.hpp>
 #include <editor/editor_fps_counter_window.hpp>
+#include <editor/editor_image_preview_window.hpp>
+
 #include <core/logger.hpp>
 #include <core/window.hpp>
+
+#include <io/image_loader.hpp>
+#include <other/image_dialog.hpp>
 
 namespace vision::editor {
     void editor_menu_bar::render(vision::graphics::gui& gui) {
@@ -14,8 +19,16 @@ namespace vision::editor {
 
         if (ImGui::BeginMenuBar()) {
             if (ImGui::BeginMenu("File")) {
-                if (ImGui::MenuItem("Load (.bmp)")) {
-
+                if (ImGui::MenuItem("Load picture")) {
+                    if (auto path = other::open_image_dialog(); path.has_value()) {
+                        auto image = io::image_loader::load(path.value().string());
+                        if (!image.has_value()) {
+                            VISION_ERROR("Can't set new image path:({})", path.value().string());
+                            return;
+                        }
+                        auto& editor = editor::instance();
+                        editor.get<editor_image_preview_window>()->set_image_data(std::move(image.value()));
+                    }
                 }
 
                 ImGui::Separator();
@@ -50,21 +63,5 @@ namespace vision::editor {
             }
             ImGui::EndMenuBar();
         }
-        
-// TODO: Restore or remove
-/*
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 0.0f);
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_MenuBarBg));
-        if (ImGui::BeginChild("##Toolbar", ImVec2(0, ImGui::GetFrameHeight()), false,
-            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-            ImGui::Dummy({ 5.0f, 0.0f });
-            ImGui::SameLine();
-            editor.renderMenuBarButtons(gui);
-        }
-        ImGui::EndChild();
-        ImGui::SetCursorPosY(ImGui::GetCursorPosY() - ImGui::GetStyle().ItemSpacing.y);
-        ImGui::PopStyleColor();
-        ImGui::PopStyleVar();
-*/
     }
 }

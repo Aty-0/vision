@@ -46,6 +46,8 @@ namespace vision::editor {
             void wait_for_tasks(std::stop_token stopToken);
             // wait texture desc from thread then create it on main thread, because opengl is singlethreaded
             void update_texture_queue();
+            
+            void draw_inspector(tab_type tab);
             // draw texture pool
             void draw_images([[maybe_unused]] graphics::gui& gui, std::span<graphics::texture> pool);
     
@@ -54,7 +56,7 @@ namespace vision::editor {
             void generate_resized_texture(tab_type tab);
 
             void draw_task1_tab_bar([[maybe_unused]] graphics::gui& gui);
-                        
+            
             template <typename T, typename... Args>
             void draw_tab_content([[maybe_unused]] graphics::gui& gui, tab_type tab, T&& func, Args&&... args);
 
@@ -82,10 +84,27 @@ namespace vision::editor {
     
             std::jthread m_taskThread;
             
+            // --------------------------------
+            // inspector params
+            // --------------------------------
+            bool m_refreshImage;
+            float m_imageScale;
+            // task 1: hsv
+            glm::vec3 m_additionalHSV;
+
     };
 
     template <typename Func, typename... Args>
     void editor_image_preview_window::draw_tab_content([[maybe_unused]] graphics::gui& gui, tab_type tab, Func&& func, Args&&... args) {
+        // actully can be used by any type of tab, so that's a good place for image refreshing 
+        if (m_refreshImage) {
+            clear();
+            m_refreshImage = false;
+            // drawing inspector to avoid a sticky interaction with ui
+            draw_inspector(tab);
+            return;
+        }
+
         const auto index = static_cast<std::size_t>(tab);
         auto& pool = m_tabTexturesPool[index];
         // run generator functions
@@ -100,6 +119,8 @@ namespace vision::editor {
             m_taskCV.notify_one();
         }
         
+        draw_inspector(tab);
+        ImGui::SameLine();
         draw_images(gui, pool);
     }
 }

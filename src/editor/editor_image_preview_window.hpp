@@ -99,7 +99,6 @@ namespace vision::editor {
         // actully can be used by any type of tab, so that's a good place for image refreshing 
         if (m_refreshImage) {
             clear();
-            m_refreshImage = false;
             // drawing inspector to avoid a sticky interaction with ui
             draw_inspector(tab);
             return;

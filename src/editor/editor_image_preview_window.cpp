@@ -37,6 +37,8 @@ namespace vision::editor {
         while (!m_tasks.empty()) {
             m_tasks.pop();
         }
+
+        m_refreshImage = false;
     }
 
     void editor_image_preview_window::wait_for_tasks(std::stop_token stopToken) {

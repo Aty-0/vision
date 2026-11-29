@@ -25,15 +25,6 @@ namespace vision::editor {
             COUNT,
         };
 
-        enum class texture_resize_mode {
-            UPSCALE,
-            DOWNSCALE
-        };
-
-        enum class texture_resize_algorithm {
-
-        };
-
         editor_image_preview_window();
         virtual void on_render(graphics::gui& gui);
 

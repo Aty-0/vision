@@ -57,8 +57,8 @@ namespace vision::core {
     };
 
     inline window::window() : 
-        m_windowHandle(nullptr), 
-        m_vsync(false) { }
+        m_windowHandle { nullptr }, 
+        m_vsync { true } { }
 
     inline GLFWwindow& window::handle() const { 
         return *m_windowHandle; 

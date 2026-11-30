@@ -19,6 +19,8 @@ namespace vision::graphics {
 			ImGuiWindowFlags_MenuBar |
 			ImGuiWindowFlags_NoBackground |
 			ImGuiWindowFlags_NoScrollbar;
+	
+	static constexpr auto DEFAULT_FONT_SIZE = 22.0f;
 
     void gui::init() {
 		VISION_DEBUG("initialize Imgui...");
@@ -33,6 +35,7 @@ namespace vision::graphics {
 		VISION_ASSERT(ImGui_ImplGlfw_InitForOpenGL(&window.handle(), true), "ImGui GLFW impl failed!");
 		VISION_ASSERT(ImGui_ImplOpenGL3_Init(), "ImGui OpenGL3 init failed!");
 
+		io.Fonts->AddFontFromFileTTF("fonts/Roboto-Regular.ttf", DEFAULT_FONT_SIZE);
     }
 
 	void gui::begin_dockspace_window() {

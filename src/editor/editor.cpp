@@ -13,14 +13,7 @@ namespace vision::editor {
     editor::~editor() {
         m_windows.clear();
     }
-            
-    void editor::render_menu_bar_buttons(vision::graphics::gui& gui) {
-        for (const auto& window : m_windows) {
-            window->render_menu_bar_button(gui);
-            ImGui::SameLine();
-        }    
-    }
-    
+                    
     void editor::render(vision::graphics::gui& gui) {
         for (const auto& window : m_windows) {
             window->render(gui);

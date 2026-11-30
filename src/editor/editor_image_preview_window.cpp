@@ -375,22 +375,25 @@ namespace vision::editor {
     }
 
     void editor_image_preview_window::draw_task4_tab_bar([[maybe_unused]] graphics::gui& gui) {
-        if (ImGui::BeginTabItem("Harris's angle detector")) {
+        if (ImGui::BeginTabBar("#EditorPreviewWindowTabBarTask4")) {
+            if (ImGui::BeginTabItem("Harris's angle detector")) {
+                ImGui::EndTabItem();
+            }
+
+            if (ImGui::BeginTabItem("Descriptor")) {
+                ImGui::EndTabItem();
+            }
+
+            if (ImGui::BeginTabItem("Matching")) {
+                ImGui::EndTabItem();
+            }
+
+            if (ImGui::BeginTabItem("Homography")) {
+                ImGui::EndTabItem();
+            }
+
             ImGui::EndTabBar();
         }
-
-        if (ImGui::BeginTabItem("Descriptor")) {
-            ImGui::EndTabBar();
-        }
-
-        if (ImGui::BeginTabItem("Matching")) {
-            ImGui::EndTabBar();
-        }
-
-        if (ImGui::BeginTabItem("Homography")) {
-            ImGui::EndTabBar();
-        }
-
     }
 
     void editor_image_preview_window::on_render([[maybe_unused]] vision::graphics::gui& gui) {        
@@ -404,6 +407,7 @@ namespace vision::editor {
             }
 
             if (ImGui::BeginTabItem("Task4")) {
+                draw_task4_tab_bar(gui);
                 ImGui::EndTabItem();
             }
 

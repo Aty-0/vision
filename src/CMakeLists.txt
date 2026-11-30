@@ -89,12 +89,22 @@ else()
     target_compile_options(VisionApp PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+set(BUILD_FONTS_DIR "${CMAKE_CURRENT_BINARY_DIR}/fonts")
+set(SOURCES_RESOURCES_FONTS_DIR "${PROJECT_SOURCE_DIR}/src/resources/fonts")
+
+add_custom_target(CopyFonts ALL
+    COMMAND ${CMAKE_COMMAND} -E make_directory "${BUILD_FONTS_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${SOURCES_RESOURCES_FONTS_DIR}" "${BUILD_FONTS_DIR}"
+    COMMENT "Copying TTF files... to ${BUILD_FONTS_DIR}"
+)
+
+add_dependencies(VisionApp CopyFonts)
 
 if (UNIX AND NOT APPLE)
     include(GNUInstallDirs)
     set(LINUX_RES_DIR "${PROJECT_SOURCE_DIR}/src/resources/linux")
 
-    install(FILES "${LINUX_RES_DIR}/kubvc.desktop"
+    install(FILES "${LINUX_RES_DIR}/vision.desktop"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
     install(DIRECTORY "${LINUX_RES_DIR}/icons/hicolor"
         DESTINATION "${CMAKE_INSTALL_DATADIR}/icons")

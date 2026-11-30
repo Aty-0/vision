@@ -16,7 +16,7 @@ namespace vision::editor {
         set_window_flags(fpsCounterWindowFlags);
     }
     
-    void editor_fps_counter_window::on_render(vision::graphics::gui& gui) {
+    void editor_fps_counter_window::on_render([[maybe_unused]] vision::graphics::gui& gui) {
         const auto& io = ImGui::GetIO();
         const auto size = io.DisplaySize;
 

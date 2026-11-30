@@ -10,7 +10,7 @@
 #include <other/image_dialog.hpp>
 
 namespace vision::editor {
-    void editor_menu_bar::render(vision::graphics::gui& gui) {
+    void editor_menu_bar::render([[maybe_unused]] vision::graphics::gui& gui) {
         static bool showImGuiDemoWindow = false;
 
         if (showImGuiDemoWindow) {
@@ -20,14 +20,12 @@ namespace vision::editor {
         if (ImGui::BeginMenuBar()) {
             if (ImGui::BeginMenu("File")) {
                 if (ImGui::MenuItem("Load picture")) {
-                    if (auto path = other::open_image_dialog(); path.has_value()) {
-                        auto image = io::image_loader::load(path.value().string());
-                        if (!image.has_value()) {
-                            VISION_ERROR("Can't set new image path:({})", path.value().string());
-                            return;
+                    if (auto path = other::open_image_dialog(); path.has_value()) {                        
+                        if (auto image = io::image_loader::load(path.value().string()); image.has_value()) {
+                            auto& editor = editor::instance();
+                            editor.get<editor_image_preview_window>()->set_image_data(std::move(image.value()));
                         }
-                        auto& editor = editor::instance();
-                        editor.get<editor_image_preview_window>()->set_image_data(std::move(image.value()));
+                        VISION_ERROR("Can't set new image path:({})", path.value().string());
                     }
                 }
 
@@ -42,8 +40,7 @@ namespace vision::editor {
                 ImGui::EndMenu();
             }
 
-            if (ImGui::BeginMenu("View")) {
-    
+            if (ImGui::BeginMenu("View")) {    
                 if (ImGui::MenuItem("ImGui Demo Window")) {
                     showImGuiDemoWindow = !showImGuiDemoWindow;
                 }

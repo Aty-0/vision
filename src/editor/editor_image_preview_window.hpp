@@ -95,6 +95,10 @@ namespace vision::editor {
             clear();
             // drawing inspector to avoid a sticky interaction with ui
             draw_inspector(tab);
+            // draw images with empty pool to avoid flickering 
+            ImGui::SameLine();
+            draw_images(gui, { });
+
             return;
         }
 

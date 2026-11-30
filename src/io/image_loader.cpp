@@ -24,6 +24,7 @@ namespace vision::io {
         stbi_set_flip_vertically_on_load(true);
         auto* data = stbi_load(path.data(), &info.width, &info.height, &info.channels, 0);
         if (!data) {
+            VISION_ERROR("stbi_load: failed to load image in stbi");
             return std::nullopt;
         }
         auto imageData = std::vector<std::uint8_t>(data, data + (info.width * info.height * info.channels));

@@ -14,6 +14,7 @@
 #include <thread>
 #include <condition_variable>
 #include <mutex>
+#include <memory>
 
 namespace vision::editor {
     struct editor_image_preview_window : public editor_window {
@@ -21,6 +22,9 @@ namespace vision::editor {
             RGB = 0,
             HSV,
             RESIZE,
+            HARRYS,
+            MATCHING,
+            HOMOGRAPHY,
 
             COUNT,
         };
@@ -40,14 +44,15 @@ namespace vision::editor {
             
             void draw_inspector(tab_type tab);
             // draw texture pool
-            void draw_images([[maybe_unused]] graphics::gui& gui, std::span<graphics::texture> pool);
+            void draw_images([[maybe_unused]] graphics::gui& gui, std::span<std::unique_ptr<graphics::texture>> pool);
     
             void generate_rgb_textures(tab_type tab);
             void generate_hsv_texture(tab_type tab, glm::vec3 hsv);
             void generate_resized_texture(tab_type tab, glm::uvec2 dstResolution);
 
             void draw_task1_tab_bar([[maybe_unused]] graphics::gui& gui);
-            
+            void draw_task4_tab_bar([[maybe_unused]] graphics::gui& gui);
+
             template <typename T, typename... Args>
             void draw_tab_content([[maybe_unused]] graphics::gui& gui, tab_type tab, T&& func, Args&&... args);
 
@@ -64,7 +69,7 @@ namespace vision::editor {
             io::image_info m_imageDesc;        
 
             std::queue<pending_texture_desc> m_textureQueue;
-            std::array<std::vector<graphics::texture>, TAB_COUNT> m_tabTexturesPool;
+            std::array<std::vector<std::unique_ptr<graphics::texture>>, TAB_COUNT> m_tabTexturesPool;
             // meh kinda stupid, but works
             std::array<bool, TAB_COUNT> m_isGenerating;
             std::atomic<std::uint64_t> m_generation;

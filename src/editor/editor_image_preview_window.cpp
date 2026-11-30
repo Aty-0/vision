@@ -225,9 +225,9 @@ namespace vision::editor {
                 continue;
             }
 
-            auto texture = vision::graphics::texture { };
+            auto texture = std::make_unique<graphics::texture>();
             pending.desc.data = reinterpret_cast<std::uint8_t*>(pending.data.data());            
-            texture.create(pending.desc);
+            texture->create(pending.desc);
 
             const auto index = static_cast<std::size_t>(pending.tab);
             m_tabTexturesPool[index].push_back(std::move(texture));
@@ -289,7 +289,7 @@ namespace vision::editor {
         ImGui::EndChild();
     }
 
-    void editor_image_preview_window::draw_images([[maybe_unused]] vision::graphics::gui& gui, std::span<vision::graphics::texture> pool) {
+    void editor_image_preview_window::draw_images([[maybe_unused]] vision::graphics::gui& gui, std::span<std::unique_ptr<graphics::texture>> pool) {
         static constexpr auto DRAG_MOUSE_BUTTON = ImGuiMouseButton_::ImGuiMouseButton_Left;
         static constexpr auto ZERO_SIZE = ImVec2 { 0, 0 };
         static constexpr auto CHILD_FLAGS = ImGuiChildFlags_::ImGuiChildFlags_Borders;
@@ -304,13 +304,18 @@ namespace vision::editor {
             } else {
                 ImGui::SetCursorPos(offset);
                 for (const auto& handle : pool) {
+                    if (!handle) {
+                        VISION_ERROR("invalid handle in pool");
+                        continue;
+                    }
+                    
                     const auto windowSize = ImGui::GetWindowSize();
                     const auto ratio = windowSize.x / windowSize.y;
 
-                    ImGui::Image(static_cast<ImTextureID>(handle.id()),
+                    ImGui::Image(static_cast<ImTextureID>(handle->id()),
                         ImVec2 { 
-                            m_imageScale * (static_cast<float>(handle.description().width) / ratio), 
-                            m_imageScale * (static_cast<float>(handle.description().height) / ratio)
+                            m_imageScale * (static_cast<float>(handle->description().width) / ratio), 
+                            m_imageScale * (static_cast<float>(handle->description().height) / ratio)
                         },
                         ImVec2 { 0.0f, 1.0f }, ImVec2 { 1.0f, 0.0f });
                     hovered |= ImGui::IsItemHovered();  
@@ -369,6 +374,25 @@ namespace vision::editor {
         }
     }
 
+    void editor_image_preview_window::draw_task4_tab_bar([[maybe_unused]] graphics::gui& gui) {
+        if (ImGui::BeginTabItem("Harris's angle detector")) {
+            ImGui::EndTabBar();
+        }
+
+        if (ImGui::BeginTabItem("Descriptor")) {
+            ImGui::EndTabBar();
+        }
+
+        if (ImGui::BeginTabItem("Matching")) {
+            ImGui::EndTabBar();
+        }
+
+        if (ImGui::BeginTabItem("Homography")) {
+            ImGui::EndTabBar();
+        }
+
+    }
+
     void editor_image_preview_window::on_render([[maybe_unused]] vision::graphics::gui& gui) {        
         if (ImGui::Button("Clear")) {
             clear();
@@ -376,6 +400,10 @@ namespace vision::editor {
         if (ImGui::BeginTabBar("Tasks #EditorPreviewWindowTabBarTasks")) {
             if (ImGui::BeginTabItem("Task1")) {
                 draw_task1_tab_bar(gui);
+                ImGui::EndTabItem();
+            }
+
+            if (ImGui::BeginTabItem("Task4")) {
                 ImGui::EndTabItem();
             }
 

@@ -15,7 +15,7 @@ namespace vision::graphics {
         };
         
         texture() = default;
-        ~texture() = default;
+        ~texture();
 
         void create(const texture::desc& desc);
         [[nodiscard]] std::uint32_t id() const;
@@ -25,6 +25,10 @@ namespace vision::graphics {
             texture::desc m_desc;
             std::uint32_t m_id;
     };
+
+    inline texture::~texture() {
+        glDeleteTextures(1, &m_id);
+    }
 
     inline const texture::desc& texture::description() const { return m_desc; }
 

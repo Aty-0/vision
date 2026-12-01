@@ -1,5 +1,7 @@
 #pragma once
 #include <glm/glm.hpp>
+#include <vector>
+#include <span>
 
 namespace vision::algorithms {
     struct biliniar_interpolation_result {
@@ -64,7 +66,7 @@ namespace vision::algorithms {
                 dstCoords, 
                 totalChannelCount});
 
-            for (std::int32_t channel = 0; channel < totalChannelCount; ++channel) {
+            for (std::uint32_t channel = 0; channel < totalChannelCount; ++channel) {
                 dstData[i * totalChannelCount + channel] = static_cast<std::uint8_t>(glm::round(
                     result.areaBounds.x * srcData[result.indeces.x + channel] 
                     + result.areaBounds.y * srcData[result.indeces.y + channel] 

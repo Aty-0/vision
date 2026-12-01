@@ -135,42 +135,17 @@ namespace vision::editor {
     void editor_image_preview_window::generate_resized_texture(tab_type tab, glm::uvec2 dstResolution) {
         static constexpr auto CHANNEL_COUNT = 3;
         const auto gen = m_generation.load();
-        const auto srcRes = glm::uvec2 { m_imageDesc.width, m_imageDesc.height };
+        const auto srcResolution = glm::uvec2 { m_imageDesc.width, m_imageDesc.height };        
         
-        auto create_resized_image = [&](std::span<std::uint8_t> srcData, glm::uvec2 srcRes, glm::uvec2 dstResolution) -> std::vector<std::uint8_t> {
-            const auto dstSize = static_cast<std::size_t>(dstResolution.x) * dstResolution.y;
-            auto dstData = std::vector<std::uint8_t>(dstSize * CHANNEL_COUNT);
-            for (std::size_t i = 0; i < dstSize; ++i) {
-                const auto dstCoords = glm::uvec2 {
-                    static_cast<std::uint32_t>(i % dstResolution.x),
-                    static_cast<std::uint32_t>(i / dstResolution.x)
-                };
-    
-                const auto result = algorithms::biliniar_interpolation({srcRes, 
-                    dstResolution, 
-                    dstCoords, 
-                    CHANNEL_COUNT});
-    
-                for (std::int32_t channel = 0; channel < CHANNEL_COUNT; ++channel) {
-                    dstData[i * CHANNEL_COUNT + channel] = static_cast<std::uint8_t>(glm::round(
-                        result.areaBounds.x * srcData[result.indeces.x + channel] 
-                        + result.areaBounds.y * srcData[result.indeces.y + channel] 
-                        + result.areaBounds.z * srcData[result.indeces.z + channel] 
-                        + result.areaBounds.w * srcData[result.indeces.w + channel]));
-                }
-            }
-            return dstData;
-        };
-        
-        auto dstData = create_resized_image(m_imageDesc.data, srcRes, dstResolution);
+        auto dstData = algorithms::resample_image_bilinear(m_imageDesc.data, srcResolution, dstResolution, CHANNEL_COUNT);
 
         // calculate mse by reverting distination image to source 
         m_mse = algorithms::mse({ 
             m_imageDesc.data,
-            srcRes,
+            srcResolution,
             CHANNEL_COUNT
         }, [&]() -> std::vector<std::uint8_t> {            
-            return create_resized_image(dstData, dstResolution, srcRes);
+            return algorithms::resample_image_bilinear(dstData, dstResolution, srcResolution, CHANNEL_COUNT);
         });
 
         std::lock_guard lock { m_taskMutex };

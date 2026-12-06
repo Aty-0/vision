@@ -159,6 +159,53 @@ namespace vision::editor {
             nullptr
         }, std::move(dstData), tab, gen});
     }
+    
+    void editor_image_preview_window::generate_grayscale_texture(tab_type tab) {
+        const auto gen = m_generation.load();
+        static constexpr auto SRC_CHANNEL_COUNT = 3;
+        const auto size = static_cast<std::size_t>(m_imageDesc.width) * m_imageDesc.height;
+
+        auto create_grayscale_texture = [&]() -> std::vector<std::uint8_t> {
+            auto dstOneChannel = std::vector<std::uint8_t>(size); 
+            for (std::size_t i = 0; i < size; ++i) {
+                const auto sumChannels = m_imageDesc.data[i * SRC_CHANNEL_COUNT + 0] + 
+                    m_imageDesc.data[i * SRC_CHANNEL_COUNT + 1] + 
+                    m_imageDesc.data[i * SRC_CHANNEL_COUNT + 2];
+                dstOneChannel[i] = static_cast<std::uint8_t>(sumChannels / 3);
+            }
+
+            auto dst = std::vector<std::uint8_t>(size * SRC_CHANNEL_COUNT);
+            for (std::int32_t i = 0; i < static_cast<std::int32_t>(size); ++i) {
+                dst[i * SRC_CHANNEL_COUNT + 0] = dstOneChannel[i];
+                dst[i * SRC_CHANNEL_COUNT + 1] = dstOneChannel[i];
+                dst[i * SRC_CHANNEL_COUNT + 2] = dstOneChannel[i];
+            }
+
+            return dst;
+        };
+
+        auto dst = create_grayscale_texture();
+        
+        // calculate mse by reverting distination image to source 
+        m_mse = algorithms::mse({ 
+            m_imageDesc.data,
+            { m_imageDesc.width,  m_imageDesc.height},
+            SRC_CHANNEL_COUNT
+        }, [&]() -> std::vector<std::uint8_t> {            
+            return create_grayscale_texture();
+        });
+
+        std::lock_guard lock { m_taskMutex };
+        m_textureQueue.push({{
+            static_cast<std::uint32_t>(m_imageDesc.width),
+            static_cast<std::uint32_t>(m_imageDesc.height),
+            GL_TEXTURE_2D,
+            GL_RGB,
+            GL_RGB16,
+            GL_UNSIGNED_BYTE,
+            nullptr
+        }, std::move(dst), tab, gen});
+    }
 
     void editor_image_preview_window::generate_rgb_textures(tab_type tab) {
         const auto gen = m_generation.load();
@@ -336,6 +383,12 @@ namespace vision::editor {
                 draw_tab_content(gui, tab_type::RGB, &editor_image_preview_window::generate_rgb_textures);
                 ImGui::EndTabItem();
             }
+            
+            if (ImGui::BeginTabItem("Grayscale")) {
+                draw_tab_content(gui, tab_type::GRAYSCALE, &editor_image_preview_window::generate_grayscale_texture);
+                ImGui::EndTabItem();
+            }
+
             if (ImGui::BeginTabItem("HSV")) {             
                 draw_tab_content(gui, tab_type::HSV, &editor_image_preview_window::generate_hsv_texture, m_additionalHSV);                
                 ImGui::EndTabItem();

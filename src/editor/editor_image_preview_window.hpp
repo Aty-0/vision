@@ -21,6 +21,7 @@ namespace vision::editor {
         enum class tab_type {
             RGB = 0,
             HSV,
+            GRAYSCALE,
             RESIZE,
             HARRYS,
             MATCHING,
@@ -47,6 +48,7 @@ namespace vision::editor {
             void draw_images([[maybe_unused]] graphics::gui& gui, std::span<std::unique_ptr<graphics::texture>> pool);
     
             void generate_rgb_textures(tab_type tab);
+            void generate_grayscale_texture(tab_type tab);
             void generate_hsv_texture(tab_type tab, glm::vec3 hsv);
             void generate_resized_texture(tab_type tab, glm::uvec2 dstResolution);
 

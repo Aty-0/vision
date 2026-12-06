@@ -20,7 +20,7 @@ namespace vision::editor {
         m_taskThread { [this](std::stop_token stopToken) { wait_for_tasks(stopToken); } },
         m_refreshImage { false },
         m_imageScale { 1.0f },
-        m_mse { 0 },
+        m_msePool { },
         m_additionalHSV { 0 },
         m_dstResolution { 0 } {
         set_name("Preview##EditorImagePreviewWindow");
@@ -114,7 +114,7 @@ namespace vision::editor {
             dst[i * CHANNEL_COUNT + 2] = static_cast<std::uint8_t>(glm::round(convertedRgb.b * 255.0f));
         }
         
-        m_mse = algorithms::mse({
+        m_msePool[tab_index(tab)] = algorithms::mse({
             m_imageDesc.data,
             { m_imageDesc.width, m_imageDesc.height },
             CHANNEL_COUNT
@@ -140,7 +140,7 @@ namespace vision::editor {
         auto dstData = algorithms::resample_image_bilinear(m_imageDesc.data, srcResolution, dstResolution, CHANNEL_COUNT);
 
         // calculate mse by reverting distination image to source 
-        m_mse = algorithms::mse({ 
+        m_msePool[tab_index(tab)] = algorithms::mse({ 
             m_imageDesc.data,
             srcResolution,
             CHANNEL_COUNT
@@ -187,7 +187,7 @@ namespace vision::editor {
         auto dst = create_grayscale_texture();
         
         // calculate mse by reverting distination image to source 
-        m_mse = algorithms::mse({ 
+        m_msePool[tab_index(tab)] = algorithms::mse({ 
             m_imageDesc.data,
             { m_imageDesc.width,  m_imageDesc.height},
             SRC_CHANNEL_COUNT
@@ -264,7 +264,7 @@ namespace vision::editor {
         if (ImGui::BeginChild("#EditorImagePreviewInspectorChild", size)) {
             // TODO: not sure 
             if (tab != tab_type::RGB) {
-                ImGui::TextDisabled("mse: %f", m_mse);
+                ImGui::TextDisabled("mse: %f", m_msePool[tab_index(tab)]);
             }
 
             ImGui::SliderFloat("Image Scaling", &m_imageScale, 0.5f, 100.0f);            

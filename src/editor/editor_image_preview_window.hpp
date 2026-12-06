@@ -58,7 +58,9 @@ namespace vision::editor {
             template <typename T, typename... Args>
             void draw_tab_content([[maybe_unused]] graphics::gui& gui, tab_type tab, T&& func, Args&&... args);
 
+            
             static constexpr auto TAB_COUNT = static_cast<std::size_t>(tab_type::COUNT);
+            constexpr std::size_t tab_index(tab_type tab) const { return static_cast<std::size_t>(tab); }
 
             struct pending_texture_desc {
                 graphics::texture::desc desc;
@@ -87,7 +89,7 @@ namespace vision::editor {
             // --------------------------------
             bool m_refreshImage;
             float m_imageScale;
-            float m_mse;
+            std::array<float, TAB_COUNT> m_msePool;
             // task 1: hsv
             glm::vec3 m_additionalHSV;
             // task 1: scaling
@@ -109,7 +111,7 @@ namespace vision::editor {
             return;
         }
 
-        const auto index = static_cast<std::size_t>(tab);
+        const auto index = tab_index(tab);
         auto& pool = m_tabTexturesPool[index];
         // run generator functions
         if (pool.empty() && !m_imageDesc.data.empty() && !m_isGenerating[index]) {        

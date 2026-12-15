@@ -22,7 +22,8 @@ namespace vision::editor {
         m_imageScale { 1.0f },
         m_msePool { },
         m_additionalHSV { 0 },
-        m_dstResolution { 0 } {
+        m_dstResolution { 0 },
+        m_useLuminanceFormula { false } {
         set_name("Preview##EditorImagePreviewWindow");
     }
     
@@ -160,25 +161,34 @@ namespace vision::editor {
         }, std::move(dstData), tab, gen});
     }
     
-    void editor_image_preview_window::generate_grayscale_texture(tab_type tab) {
+    void editor_image_preview_window::generate_grayscale_texture(tab_type tab, bool useLuminanceFormula) {
         const auto gen = m_generation.load();
         static constexpr auto SRC_CHANNEL_COUNT = 3;
         const auto size = static_cast<std::size_t>(m_imageDesc.width) * m_imageDesc.height;
 
         auto create_grayscale_texture = [&]() -> std::vector<std::uint8_t> {
-            auto dstOneChannel = std::vector<std::uint8_t>(size); 
-            for (std::size_t i = 0; i < size; ++i) {
-                const auto sumChannels = m_imageDesc.data[i * SRC_CHANNEL_COUNT + 0] + 
-                    m_imageDesc.data[i * SRC_CHANNEL_COUNT + 1] + 
-                    m_imageDesc.data[i * SRC_CHANNEL_COUNT + 2];
-                dstOneChannel[i] = static_cast<std::uint8_t>(sumChannels / 3);
-            }
-
             auto dst = std::vector<std::uint8_t>(size * SRC_CHANNEL_COUNT);
-            for (std::int32_t i = 0; i < static_cast<std::int32_t>(size); ++i) {
-                dst[i * SRC_CHANNEL_COUNT + 0] = dstOneChannel[i];
-                dst[i * SRC_CHANNEL_COUNT + 1] = dstOneChannel[i];
-                dst[i * SRC_CHANNEL_COUNT + 2] = dstOneChannel[i];
+            if (!useLuminanceFormula) {
+                auto dstOneChannel = std::vector<std::uint8_t>(size); 
+                for (std::size_t i = 0; i < size; ++i) {
+                    const auto sumChannels = m_imageDesc.data[i * SRC_CHANNEL_COUNT + 0] + 
+                        m_imageDesc.data[i * SRC_CHANNEL_COUNT + 1] + 
+                        m_imageDesc.data[i * SRC_CHANNEL_COUNT + 2];
+                    dstOneChannel[i] = static_cast<std::uint8_t>(sumChannels / 3);
+                }
+
+                for (std::int32_t i = 0; i < static_cast<std::int32_t>(size); ++i) {
+                    for (std::uint32_t channel = 0; channel < SRC_CHANNEL_COUNT; ++channel) {
+                        dst[i * SRC_CHANNEL_COUNT + channel] = dstOneChannel[i];
+                    }
+                }
+            } else {
+                for (std::int32_t i = 0; i < static_cast<std::int32_t>(size); ++i) {
+                    for (std::uint32_t channel = 0; channel < SRC_CHANNEL_COUNT; ++channel) {
+                        dst[i * SRC_CHANNEL_COUNT + channel] = static_cast<std::uint8_t>(0.299f * m_imageDesc.data[i * SRC_CHANNEL_COUNT + 0] + 
+                            0.587f * m_imageDesc.data[i * SRC_CHANNEL_COUNT + 1] + 0.114f * m_imageDesc.data[i * SRC_CHANNEL_COUNT + 2]);
+                    }
+                }
             }
 
             return dst;
@@ -273,6 +283,10 @@ namespace vision::editor {
                     m_refreshImage = ImGui::SliderFloat("Hue", &m_additionalHSV.r, 0.0f, 359.0f);
                     m_refreshImage |= ImGui::SliderFloat("Saturation", &m_additionalHSV.g, 0.0f, 1.0f);
                     m_refreshImage |= ImGui::SliderFloat("Value", &m_additionalHSV.b, 0.0f, 1.0f);                
+                    break;
+                }
+                case tab_type::GRAYSCALE: {
+                    m_refreshImage = ImGui::Checkbox("Use Luminance Formula", &m_useLuminanceFormula);
                     break;
                 }
                 case tab_type::RESIZE: {
@@ -385,7 +399,7 @@ namespace vision::editor {
             }
             
             if (ImGui::BeginTabItem("Grayscale")) {
-                draw_tab_content(gui, tab_type::GRAYSCALE, &editor_image_preview_window::generate_grayscale_texture);
+                draw_tab_content(gui, tab_type::GRAYSCALE, &editor_image_preview_window::generate_grayscale_texture, m_useLuminanceFormula);
                 ImGui::EndTabItem();
             }
 

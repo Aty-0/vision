@@ -48,7 +48,7 @@ namespace vision::editor {
             void draw_images([[maybe_unused]] graphics::gui& gui, std::span<std::unique_ptr<graphics::texture>> pool);
     
             void generate_rgb_textures(tab_type tab);
-            void generate_grayscale_texture(tab_type tab);
+            void generate_grayscale_texture(tab_type tab, bool useLuminanceFormula);
             void generate_hsv_texture(tab_type tab, glm::vec3 hsv);
             void generate_resized_texture(tab_type tab, glm::uvec2 dstResolution);
 
@@ -93,7 +93,9 @@ namespace vision::editor {
             // task 1: hsv
             glm::vec3 m_additionalHSV;
             // task 1: scaling
-            glm::uvec2 m_dstResolution; 
+            glm::uvec2 m_dstResolution;
+            // task 1: grayscale
+            bool m_useLuminanceFormula;
 
     };
 

@@ -23,7 +23,8 @@ namespace vision::editor {
         m_msePool { },
         m_additionalHSV { 0 },
         m_dstResolution { 0 },
-        m_useLuminanceFormula { false } {
+        m_useLuminanceFormula { false },
+        m_imagePreviewOffset { 0, 0 } {
         set_name("Preview##EditorImagePreviewWindow");
     }
     
@@ -261,7 +262,7 @@ namespace vision::editor {
             pending.desc.data = reinterpret_cast<std::uint8_t*>(pending.data.data());            
             texture->create(pending.desc);
 
-            const auto index = static_cast<std::size_t>(pending.tab);
+            const auto index = tab_index(pending.tab);
             m_tabTexturesPool[index].push_back(std::move(texture));
             m_isGenerating[index] = false;
         }
@@ -269,7 +270,7 @@ namespace vision::editor {
     
     void editor_image_preview_window::draw_inspector(tab_type tab) {
         // TODO: calculate size, temporary fixed
-        constexpr auto size = ImVec2(300.0f, 0.0f);
+        constexpr auto size = ImVec2(450.0f, 0.0f);
 
         if (ImGui::BeginChild("#EditorImagePreviewInspectorChild", size)) {
             // TODO: not sure 
@@ -277,7 +278,11 @@ namespace vision::editor {
                 ImGui::TextDisabled("mse: %f", m_msePool[tab_index(tab)]);
             }
 
-            ImGui::SliderFloat("Image Scaling", &m_imageScale, 0.5f, 100.0f);            
+            ImGui::SliderFloat("Image Scaling", &m_imageScale, 0.5f, 100.0f);
+            if (ImGui::Button("Reset preview position")) {
+                m_imagePreviewOffset =  { 0, 0 };
+            }            
+
             switch (tab) {
                 case tab_type::HSV: {
                     m_refreshImage = ImGui::SliderFloat("Hue", &m_additionalHSV.r, 0.0f, 359.0f);
@@ -330,15 +335,13 @@ namespace vision::editor {
         static constexpr auto ZERO_SIZE = ImVec2 { 0, 0 };
         static constexpr auto CHILD_FLAGS = ImGuiChildFlags_::ImGuiChildFlags_Borders;
         static constexpr auto WINDOW_FLAGS = ImGuiWindowFlags_::ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_::ImGuiWindowFlags_NoScrollWithMouse;
-
-        static auto offset = ImVec2 { 0, 0 };
         
         bool hovered = false;
         if (ImGui::BeginChild("#EditorImagePreviewImagesChild", ZERO_SIZE, CHILD_FLAGS, WINDOW_FLAGS)) {
             if (pool.empty()) {
                 ImGui::Text("Generating...");
             } else {
-                ImGui::SetCursorPos(offset);
+                ImGui::SetCursorPos(m_imagePreviewOffset);
                 for (const auto& handle : pool) {
                     if (!handle) {
                         VISION_ERROR("invalid handle in pool");
@@ -364,8 +367,8 @@ namespace vision::editor {
             const auto& io = ImGui::GetIO();
             if (hovered && ImGui::IsMouseDragging(DRAG_MOUSE_BUTTON)) {
                 auto delta = io.MouseDelta;
-                offset.x += delta.x;
-                offset.y += delta.y;           
+                m_imagePreviewOffset.x += delta.x;
+                m_imagePreviewOffset.y += delta.y;           
             }
 
             static constexpr auto PRECESSION = 0.1f;
@@ -378,13 +381,13 @@ namespace vision::editor {
                 auto winPos   = ImGui::GetWindowPos();
                 auto mousePos = ImGui::GetMousePos();
                 auto relMouse = ImVec2 {
-                    mousePos.x - (winPos.x + offset.x),
-                    mousePos.y - (winPos.y + offset.y)
+                    mousePos.x - (winPos.x + m_imagePreviewOffset.x),
+                    mousePos.y - (winPos.y + m_imagePreviewOffset.y)
                 };
-                // shift offset so the point under the cursor doesn't move
+                // shift m_imagePreviewOffset so the point under the cursor doesn't move
                 auto scaleRatio = m_imageScale / oldScale;
-                offset.x -= relMouse.x * (scaleRatio - 1.0f);
-                offset.y -= relMouse.y * (scaleRatio - 1.0f);
+                m_imagePreviewOffset.x -= relMouse.x * (scaleRatio - 1.0f);
+                m_imagePreviewOffset.y -= relMouse.y * (scaleRatio - 1.0f);
             }
         }    
 

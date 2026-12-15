@@ -97,6 +97,7 @@ namespace vision::editor {
             // task 1: grayscale
             bool m_useLuminanceFormula;
 
+            ImVec2 m_imagePreviewOffset;
     };
 
     template <typename Func, typename... Args>
@@ -116,7 +117,7 @@ namespace vision::editor {
         const auto index = tab_index(tab);
         auto& pool = m_tabTexturesPool[index];
         // run generator functions
-        if (pool.empty() && !m_imageDesc.data.empty() && !m_isGenerating[index]) {        
+        if (pool.empty() && !m_imageDesc.data.empty() && !m_isGenerating[index]) {
             m_isGenerating[index] = true;
             // push generator function to task pool
             std::lock_guard lock { m_taskMutex }; 

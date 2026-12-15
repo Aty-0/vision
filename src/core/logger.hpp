@@ -5,6 +5,7 @@
 #include <fstream>
 #include <sstream>
 #include <stdexcept>
+#include <mutex>
 
 namespace vision::core {
     class logger : public singleton<logger> {
@@ -30,6 +31,7 @@ namespace vision::core {
         private:
             void print_impl(logger::level level, const std::source_location source, std::string_view text);   
             
+            std::mutex m_mutex;
             std::ofstream m_file;     
             std::basic_stringbuf<char> m_buffer;        
     };
@@ -88,19 +90,22 @@ namespace vision::core {
     }
     
     inline void logger::clear() {
+        std::lock_guard lock { m_mutex };
         m_buffer.str("");
         m_buffer.pubseekpos(0);
     }
 
     inline void logger::print_impl(logger::level level, const std::source_location source, std::string_view text) {
         const auto line = std::format("[{}] [{} line: {}]: {}\n", levelToStr(level), source.function_name(), source.line(), text.data());
-        m_buffer.sputn(line.data(), line.size());
-
+        {
+            std::lock_guard lock { m_mutex };
+            m_buffer.sputn(line.data(), line.size());
 #ifdef VISION_USE_ANSI_COLORS
-        std::printf("\033[%sm%s\033[0m", levelToColorStr(level), line.data());
+            std::printf("\033[%sm%s\033[0m", levelToColorStr(level), line.data());
 #else
-        std::printf(line.data());
+            std::printf("%s", line.data());
 #endif
+        }
 
         // Throw error if we are get a fatal log level 
         if (level == logger::level::Fatal) {
@@ -109,9 +114,11 @@ namespace vision::core {
     }
     
     inline void logger::save(std::string_view path) {
+        std::unique_lock lock { m_mutex };
         m_file.open(path.data(), std::ios_base::out);
         if (!m_file.is_open()) {
-            throw std::runtime_error("can't save log file");
+            lock.unlock();
+            return;
         }
         
         m_file << m_buffer.str();

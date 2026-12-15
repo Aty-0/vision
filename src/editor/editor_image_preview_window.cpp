@@ -127,7 +127,7 @@ namespace vision::editor {
             static_cast<std::uint32_t>(m_imageDesc.height),
             GL_TEXTURE_2D,
             GL_RGB,
-            GL_RGB16,
+            GL_RGB8,
             GL_UNSIGNED_BYTE,
             nullptr
         }, std::move(dst), tab, gen});            
@@ -155,7 +155,7 @@ namespace vision::editor {
             dstResolution.y,
             GL_TEXTURE_2D,
             GL_RGB,
-            GL_RGB16,
+            GL_RGB8,
             GL_UNSIGNED_BYTE,
             nullptr
         }, std::move(dstData), tab, gen});
@@ -211,7 +211,7 @@ namespace vision::editor {
             static_cast<std::uint32_t>(m_imageDesc.height),
             GL_TEXTURE_2D,
             GL_RGB,
-            GL_RGB16,
+            GL_RGB8,
             GL_UNSIGNED_BYTE,
             nullptr
         }, std::move(dst), tab, gen});
@@ -235,7 +235,7 @@ namespace vision::editor {
                 static_cast<std::uint32_t>(m_imageDesc.height),
                 GL_TEXTURE_2D,
                 get_gl_channel(channel),
-                GL_RGB16,
+                GL_RGB8,
                 GL_UNSIGNED_BYTE,
                 nullptr
             }, std::move(channelData), tab, gen});

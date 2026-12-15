@@ -23,7 +23,7 @@ namespace vision::editor {
             HSV,
             GRAYSCALE,
             RESIZE,
-            HARRYS,
+            HARRIS,
             MATCHING,
             HOMOGRAPHY,
 

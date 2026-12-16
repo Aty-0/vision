@@ -5,6 +5,7 @@
 #include <algorithms/convert_hsv.hpp>
 #include <algorithms/biliniar_interpolation.hpp>
 #include <algorithms/mse.hpp>
+#include <algorithms/srgb.hpp>
 
 namespace vision::editor {
     editor_image_preview_window::editor_image_preview_window() :
@@ -169,26 +170,38 @@ namespace vision::editor {
 
         auto create_grayscale_texture = [&]() -> std::vector<std::uint8_t> {
             auto dst = std::vector<std::uint8_t>(size * SRC_CHANNEL_COUNT);
-            if (!useLuminanceFormula) {
-                auto dstOneChannel = std::vector<std::uint8_t>(size); 
-                for (std::size_t i = 0; i < size; ++i) {
-                    const auto sumChannels = m_imageDesc.data[i * SRC_CHANNEL_COUNT + 0] + 
-                        m_imageDesc.data[i * SRC_CHANNEL_COUNT + 1] + 
-                        m_imageDesc.data[i * SRC_CHANNEL_COUNT + 2];
-                    dstOneChannel[i] = static_cast<std::uint8_t>(sumChannels / 3);
-                }
 
-                for (std::int32_t i = 0; i < static_cast<std::int32_t>(size); ++i) {
-                    for (std::uint32_t channel = 0; channel < SRC_CHANNEL_COUNT; ++channel) {
-                        dst[i * SRC_CHANNEL_COUNT + channel] = dstOneChannel[i];
-                    }
+            if (!useLuminanceFormula) {
+                for (std::size_t i = 0; i < size; ++i) {
+                    const auto idx = i * SRC_CHANNEL_COUNT;
+                    const auto lin = algorithms::srgb_to_linear({
+                        m_imageDesc.data[idx + 0],
+                        m_imageDesc.data[idx + 1],
+                        m_imageDesc.data[idx + 2]
+                    });
+
+                    const auto grayLin = (lin.r + lin.g + lin.b) / 3.0f;
+                    const auto graySrgb = algorithms::linear_to_srgb(glm::vec3 { grayLin });
+
+                    dst[idx + 0] = graySrgb.r;
+                    dst[idx + 1] = graySrgb.g;
+                    dst[idx + 2] = graySrgb.b;
                 }
             } else {
-                for (std::int32_t i = 0; i < static_cast<std::int32_t>(size); ++i) {
-                    for (std::uint32_t channel = 0; channel < SRC_CHANNEL_COUNT; ++channel) {
-                        dst[i * SRC_CHANNEL_COUNT + channel] = static_cast<std::uint8_t>(0.299f * m_imageDesc.data[i * SRC_CHANNEL_COUNT + 0] + 
-                            0.587f * m_imageDesc.data[i * SRC_CHANNEL_COUNT + 1] + 0.114f * m_imageDesc.data[i * SRC_CHANNEL_COUNT + 2]);
-                    }
+                for (std::size_t i = 0; i < size; ++i) {
+                    const auto idx = i * SRC_CHANNEL_COUNT;
+                    const auto lin = algorithms::srgb_to_linear({
+                        m_imageDesc.data[idx + 0],
+                        m_imageDesc.data[idx + 1],
+                        m_imageDesc.data[idx + 2]
+                    });
+
+                    const auto grayLin = 0.2126f * lin.r + 0.7152f * lin.g + 0.0722f * lin.b;
+                    const auto graySrgb = algorithms::linear_to_srgb(glm::vec3 { grayLin });
+
+                    dst[idx + 0] = graySrgb.r;
+                    dst[idx + 1] = graySrgb.g;
+                    dst[idx + 2] = graySrgb.b;
                 }
             }
 
@@ -196,13 +209,13 @@ namespace vision::editor {
         };
 
         auto dst = create_grayscale_texture();
-        
-        // calculate mse by reverting distination image to source 
-        m_msePool[tab_index(tab)] = algorithms::mse({ 
+
+        // calculate mse by reverting destination image to source
+        m_msePool[tab_index(tab)] = algorithms::mse({
             m_imageDesc.data,
-            { m_imageDesc.width,  m_imageDesc.height},
+            { m_imageDesc.width, m_imageDesc.height },
             SRC_CHANNEL_COUNT
-        }, [&]() -> std::vector<std::uint8_t> {            
+        }, [&]() -> std::vector<std::uint8_t> {
             return create_grayscale_texture();
         });
 
